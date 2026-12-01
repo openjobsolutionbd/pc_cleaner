@@ -23,6 +23,7 @@ from datetime import datetime
 
 import cleaner_core
 import browser_core
+import diagnostics
 import system_tools
 import startup_manager
 import history_log
@@ -31,7 +32,7 @@ import i18n
 import settings
 
 
-__version__ = "1.6.0"
+__version__ = "1.6.1"
 
 
 # ----------------------------------------------------------------------
@@ -520,7 +521,50 @@ class CleanerApp:
         )
         self.quick_status_label.pack(anchor="w", pady=(4, 0))
 
+        # ── Diagnostic report (local text file the user can email) ───────
+        ttk.Separator(wrapper).pack(fill="x", pady=(14, 8))
+        ttk.Label(wrapper, text=i18n.t("diag.title"), style="Section.TLabel").pack(anchor="w")
+        ttk.Label(
+            wrapper, text=i18n.t("diag.desc"), style="Muted.TLabel", wraplength=560, justify="left",
+        ).pack(anchor="w")
+        diag_row = ttk.Frame(wrapper)
+        diag_row.pack(anchor="w", pady=6)
+        self.diag_btn = ttk.Button(diag_row, text=i18n.t("diag.button"), command=self.create_diagnostic_report)
+        self.diag_btn.pack(side="left")
+        self.diag_open_btn = ttk.Button(
+            diag_row, text=i18n.t("diag.open"), command=self.open_report_folder, state="disabled",
+        )
+        self.diag_open_btn.pack(side="left", padx=6)
+        self.diag_status_label = ttk.Label(wrapper, text="", style="Muted.TLabel", wraplength=560, justify="left")
+        self.diag_status_label.pack(anchor="w")
+
         self._refresh_quick_last_cleaned()
+
+    def create_diagnostic_report(self):
+        self.diag_btn.config(state="disabled")
+        self.diag_status_label.config(text=i18n.t("diag.working"))
+        threading.Thread(target=self._run_safely, args=(self._diagnostic_report_worker,), daemon=True).start()
+
+    def _diagnostic_report_worker(self):
+        path = diagnostics.generate(__version__, self.categories, i18n.get_language())
+        self._ui(self._diagnostic_report_done, path)
+
+    def _diagnostic_report_done(self, path):
+        self.diag_btn.config(state="normal")
+        if path:
+            self._last_report_path = path
+            self.diag_status_label.config(text=i18n.t("diag.done", path=path))
+            self.diag_open_btn.config(state="normal")
+        else:
+            self.diag_status_label.config(text=i18n.t("diag.failed"))
+
+    def open_report_folder(self):
+        folder = os.path.dirname(getattr(self, "_last_report_path", "") or diagnostics.default_folder())
+        if hasattr(os, "startfile"):   # Windows only
+            try:
+                os.startfile(folder)
+            except OSError:
+                pass
 
     def _refresh_quick_last_cleaned(self):
         history = history_log.read_history()

@@ -284,6 +284,17 @@ STRINGS = {
         "en": "PC Cleaner could not start.\n\n{kind}: {err}\n\nDetails were saved to error_log.json — please include this file when you report the problem.",
         "bn": "PC Cleaner চালু করতে সমস্যা হয়েছে।\n\n{kind}: {err}\n\nবিস্তারিত error_log.json ফাইলে সংরক্ষিত হয়েছে — সমস্যা জানানোর সময় এই ফাইলটা সাথে দিন।",
     },
+    # ---- diagnostic report (Quick Clean tab)
+    "diag.title": {"en": "Diagnostic Report", "bn": "ডায়াগনস্টিক রিপোর্ট"},
+    "diag.desc": {
+        "en": "Creates a text file with technical details about this PC and the app (no personal files; your user name is removed). Email it to the developer to help fix problems and make the app faster. Nothing is sent automatically.",
+        "bn": "এই PC ও অ্যাপ সম্পর্কে প্রযুক্তিগত তথ্যসহ একটা টেক্সট ফাইল বানায় (কোনো ব্যক্তিগত ফাইল নেই, আপনার ইউজারনেম মুছে দেওয়া হয়)। সমস্যা ঠিক করতে ও অ্যাপ আরো দ্রুত করতে এটা ডেভেলপারকে ইমেইলে পাঠান। নিজে থেকে কিছু পাঠানো হয় না।",
+    },
+    "diag.button": {"en": "Create Report", "bn": "রিপোর্ট বানান"},
+    "diag.open": {"en": "Open Folder", "bn": "ফোল্ডার খুলুন"},
+    "diag.working": {"en": "Creating the report…", "bn": "রিপোর্ট বানানো হচ্ছে…"},
+    "diag.done": {"en": "Report saved:\n{path}", "bn": "রিপোর্ট সেভ হয়েছে:\n{path}"},
+    "diag.failed": {"en": "Could not create the report.", "bn": "রিপোর্ট বানানো যায়নি।"},
     # ---- junk categories (name + description, keyed by category id)
     "cat.user_temp.name": {"en": "User Temp Files", "bn": "ইউজার Temp ফাইল"},
     "cat.user_temp.desc": {

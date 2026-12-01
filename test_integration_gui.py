@@ -457,6 +457,63 @@ class TestLanguageSwitch(unittest.TestCase):
         self.assertTrue(any("\u0980" <= ch <= "\u09FF" for ch in shown), shown)
 
 
+class TestDiagnosticReportButton(unittest.TestCase):
+    """The Quick Clean tab's "Create Report" button writes a local report
+    file and tells the user where it is.
+    """
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f"No display available to run the GUI: {e}")
+        self.tmp = tempfile.mkdtemp()
+        self._p = unittest.mock.patch.object(wc.diagnostics, "default_folder", lambda: self.tmp)
+        self._p.start()
+        self.app = wc.CleanerApp(self.root)
+
+    def tearDown(self):
+        self.app.shutdown()
+        self.root.destroy()
+        self._p.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _pump(self, ms=1500):
+        self.root.after(ms, self.root.quit)
+        self.root.mainloop()
+
+    def _reports(self):
+        return [n for n in os.listdir(self.tmp) if n.startswith("diagnostics_")]
+
+    def test_the_section_is_on_the_quick_tab(self):
+        self.assertEqual(str(self.app.diag_btn["state"]), "normal")
+        self.assertEqual(str(self.app.diag_open_btn["state"]), "disabled")
+
+    def test_click_creates_a_report_and_shows_its_location(self):
+        self.app.create_diagnostic_report()
+        self.assertEqual(str(self.app.diag_btn["state"]), "disabled", "must be disabled while working")
+        self._pump()
+        reports = self._reports()
+        self.assertEqual(len(reports), 1)
+        self.assertIn(reports[0], self.app.diag_status_label["text"])
+        self.assertEqual(str(self.app.diag_btn["state"]), "normal")
+        self.assertEqual(str(self.app.diag_open_btn["state"]), "normal")
+        with open(os.path.join(self.tmp, reports[0]), encoding="utf-8") as f:
+            self.assertIn(f"App version: {wc.__version__}", f.read())
+
+    def test_failure_is_reported_and_the_button_comes_back(self):
+        with unittest.mock.patch.object(wc.diagnostics, "generate", return_value=None):
+            self.app.create_diagnostic_report()
+            self._pump(600)
+        self.assertIn(i18n.t("diag.failed"), self.app.diag_status_label["text"])
+        self.assertEqual(str(self.app.diag_btn["state"]), "normal")
+        self.assertEqual(str(self.app.diag_open_btn["state"]), "disabled")
+
+    def test_open_folder_never_crashes_without_a_report_yet(self):
+        with unittest.mock.patch.object(wc.os, "startfile", create=True, side_effect=OSError("nope")):
+            self.app.open_report_folder()
+
+
 class TestTabStructure(unittest.TestCase):
     """The app has exactly four tabs: Quick Clean, Junk Cleanup,
     Browser & Network, Startup Manager. Chrome Profile Manager and
