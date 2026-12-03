@@ -22,3 +22,10 @@ Thumbs.db
 dist/
 build/
 *.spec
+
+# Test-coverage output (regenerated every time coverage runs, never part
+# of the source code)
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml

@@ -14,7 +14,9 @@ Run with: python -m unittest test_integration_gui.py -v
 import os
 import re
 import shutil
+import gc
 import tempfile
+import threading
 import unittest
 import unittest.mock
 
@@ -23,6 +25,33 @@ import tkinter as tk
 import pc_cleaner as wc
 import history_log
 import i18n
+
+
+def _wait_for_worker_threads(timeout=5):
+    """Block until the app's background worker threads (scan/clean, started
+    as daemon threads) have finished. Call this BEFORE root.destroy().
+
+    Otherwise a worker can still be running when the window is destroyed and
+    end up freeing the last reference to a Tk object on its own thread.
+    Tkinter then prints "main thread is not in main loop" and, in the worst
+    case, aborts the whole test process ("Tcl_AsyncDelete: async handler
+    deleted by the wrong thread"). Waiting makes every Tk object get freed
+    on the main thread.
+    """
+    for t in threading.enumerate():
+        if t is not threading.current_thread() and t.daemon and t.is_alive():
+            t.join(timeout)
+
+
+def _release_tk_objects(test):
+    """Drop the test's references to the Tk root/app and collect garbage
+    right now, on the main thread. Tk widgets and variables sit in reference
+    cycles, so left alone they are freed whenever Python's cyclic garbage
+    collector next runs, which can be on a background thread.
+    """
+    test.app = None
+    test.root = None
+    gc.collect()
 
 
 def setUpModule():
@@ -65,7 +94,9 @@ class TestCleanJunkWorkerIntegration(unittest.TestCase):
 
     def tearDown(self):
         self.app.shutdown()
+        _wait_for_worker_threads()
         self.root.destroy()
+        _release_tk_objects(self)
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def _pump(self, ms=800):
@@ -172,7 +203,9 @@ class TestQuickCleanWorkerIntegration(unittest.TestCase):
 
     def tearDown(self):
         self.app.shutdown()
+        _wait_for_worker_threads()
         self.root.destroy()
+        _release_tk_objects(self)
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def _pump(self, ms=800):
@@ -290,7 +323,9 @@ class TestUiQueueSurvivesAFailingCallback(unittest.TestCase):
 
     def tearDown(self):
         self.app.shutdown()
+        _wait_for_worker_threads()
         self.root.destroy()
+        _release_tk_objects(self)
         self._rec.stop()
         self._warn.stop()
 
@@ -348,7 +383,9 @@ class TestLanguageSwitch(unittest.TestCase):
 
     def tearDown(self):
         self.app.shutdown()
+        _wait_for_worker_threads()
         self.root.destroy()
+        _release_tk_objects(self)
         self._p1.stop()
         i18n.set_language("en")
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -474,7 +511,9 @@ class TestDiagnosticReportButton(unittest.TestCase):
 
     def tearDown(self):
         self.app.shutdown()
+        _wait_for_worker_threads()
         self.root.destroy()
+        _release_tk_objects(self)
         self._p.stop()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -530,7 +569,9 @@ class TestTabStructure(unittest.TestCase):
 
     def tearDown(self):
         self.app.shutdown()
+        _wait_for_worker_threads()
         self.root.destroy()
+        _release_tk_objects(self)
 
     def test_exactly_four_tabs(self):
         notebook = self.app.tab_quick.master
