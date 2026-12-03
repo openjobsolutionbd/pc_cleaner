@@ -185,6 +185,64 @@ class TestBuildReport(_Isolated):
     def test_does_not_raise_on_odd_category_data(self):
         self.assertIn("== Junk categories", self._report([{}, {"id": "x"}]))
 
+    def test_file_names_in_error_messages_never_reach_the_report(self):
+        # Regression: scrub() removed the user name but the file that failed
+        # (quoted in the OS error message and in the traceback) stayed in the
+        # report, even though the report promises "no file names".
+        secret = "Salary_Negotiation_Letter.docx"
+        errors = [{
+            "timestamp": "t", "context": "run_auto_clean:user_temp", "error_type": "PermissionError",
+            "message": "[WinError 5] Access is denied: 'C:\\\\Users\\\\Ann\\\\AppData\\\\Local\\\\Temp\\\\" + secret + "'",
+            "traceback": (
+                "Traceback (most recent call last):\n"
+                '  File "C:\\app\\cleaner_core.py", line 210, in delete_dir_contents\n'
+                "    os.remove(full)\n"
+                "PermissionError: [WinError 5] Access is denied: 'C:\\\\Users\\\\Ann\\\\Temp\\\\" + secret + "'\n"
+            ),
+        }]
+        with unittest.mock.patch.object(diagnostics.error_log, "read_errors", return_value=errors):
+            text = self._report()
+        self.assertNotIn("Salary_Negotiation", text)
+        # ...but what the developer needs to fix the bug is still there.
+        self.assertIn("PermissionError", text)
+        self.assertIn("WinError 5", text)
+        self.assertIn("cleaner_core.py", text)
+        self.assertIn("<path>", text)
+
+
+class TestRedactPaths(unittest.TestCase):
+    def test_all_common_path_spellings_are_redacted(self):
+        for text in (
+            "denied: 'C:\\Users\\Ann\\Temp\\secret.docx'",       # single backslashes
+            "denied: 'C:\\\\Users\\\\Ann\\\\Temp\\\\secret.docx'",  # doubled, as repr() prints them
+            "denied: 'C:/Users/Ann/Temp/secret.docx'",           # forward slashes
+            "denied: '\\\\\\\\fileserver\\\\share\\\\secret.docx'",  # UNC share, doubled
+        ):
+            with self.subTest(text=text):
+                out = diagnostics._redact_paths(text)
+                self.assertNotIn("secret", out)
+                self.assertEqual(out, "denied: '<path>'")
+
+    def test_both_paths_of_a_rename_error_are_redacted(self):
+        out = diagnostics._redact_paths("in use: 'C:\\\\a\\\\one.docx' -> 'D:\\\\b\\\\two.docx'")
+        self.assertEqual(out, "in use: '<path>' -> '<path>'")
+
+    def test_text_without_a_path_is_unchanged(self):
+        for text in ("[WinError 32] The process cannot access the file", "fetch http://example.com/x failed"):
+            self.assertEqual(diagnostics._redact_paths(text), text)
+
+    def test_traceback_keeps_source_file_lines_but_redacts_the_error_line(self):
+        tb = (
+            'Traceback (most recent call last):\n'
+            '  File "C:\\app\\cleaner_core.py", line 5, in f\n'
+            '    os.remove(full)\n'
+            "OSError: bad: 'C:\\\\x\\\\secret.docx'"
+        )
+        out = diagnostics._redact_traceback(tb)
+        self.assertIn('File "C:\\app\\cleaner_core.py", line 5, in f', out)
+        self.assertIn("OSError: bad: '<path>'", out)
+        self.assertNotIn("secret", out)
+
 
 class TestProbes(unittest.TestCase):
     def test_windows_only_probes_return_none_elsewhere(self):

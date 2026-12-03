@@ -10,7 +10,9 @@ Privacy and safety rules:
     anywhere by this module (the user decides whether to share it).
   * It contains no personal files or file names from the user's folders:
     only category sizes, counts, timings, versions, startup-program
-    names, and the app's own recent history/errors.
+    names, and the app's own recent history/errors. Error messages and
+    tracebacks often quote the full path of the file that failed, so any
+    file path in them is replaced by "<path>" (see _redact_paths()).
   * The user's name, home folder and computer name are scrubbed out of
     the whole text before it is written (see scrub()).
   * Nothing here ever raises: each section is built independently, and a
@@ -77,6 +79,36 @@ def scrub(text: str, replacements: list = None) -> str:
         else:
             text = re.sub(rf"(?<![\w]){re.escape(word)}(?![\w])", repl, text, flags=re.IGNORECASE)
     return text
+
+
+# A Windows file path inside an error message: drive-letter form with single
+# backslashes, doubled ones (how repr() prints them) or forward slashes, or a
+# \\server\share UNC path, up to the closing quote or the end of the line.
+_PATH_RE = re.compile(
+    r"""(?:(?<![A-Za-z])[A-Za-z]:(?:\\{1,2}|/)|\\{2,4}[\w.$-]+\\{1,2})[^'"\r\n]*"""
+)
+
+
+def _redact_paths(text: str) -> str:
+    """Replace every file path in `text` with "<path>".
+
+    Error messages quote the file that failed, for example
+    "Access is denied: 'C:\\Users\\Me\\AppData\\Local\\Temp\\Salary_Letter.docx'".
+    That file name belongs to the user, not to the app, and scrub() only
+    removes the user name and home folder, so the name itself would
+    otherwise reach the report. Privacy first: an unquoted path swallows
+    the rest of its line too.
+    """
+    return _PATH_RE.sub("<path>", text)
+
+
+def _redact_traceback(tb: str) -> str:
+    """Redact paths in a traceback, except the `File "...", line N` lines:
+    those name the app's own source files, which the developer needs."""
+    return "\n".join(
+        line if line.lstrip().startswith('File "') else _redact_paths(line)
+        for line in tb.splitlines()
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -239,10 +271,10 @@ def _error_lines() -> list:
     for e in reversed(errors[-10:]):
         lines.append(
             f"- {e.get('timestamp', '?')} | {e.get('context', '?')} | "
-            f"{e.get('error_type', '?')}: {str(e.get('message', ''))[:200]}"
+            f"{e.get('error_type', '?')}: {_redact_paths(str(e.get('message', '')))[:200]}"
         )
     for e in reversed(errors[-2:]):
-        tb = str(e.get("traceback", "")).strip()
+        tb = _redact_traceback(str(e.get("traceback", "")).strip())
         if tb:
             lines.append("")
             lines.append(f"Traceback ({e.get('context', '?')}):")
