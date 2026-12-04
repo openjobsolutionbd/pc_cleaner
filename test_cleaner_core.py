@@ -583,7 +583,7 @@ class TestBuildCategories(unittest.TestCase):
         # Anything marked "caution" must start unchecked — the user opts
         # in, rather than it being cleaned automatically by default.
         cats = {c["id"]: c for c in core.build_categories()}
-        for cat_id in ("crash_dumps", "prefetch"):
+        for cat_id in ("crash_dumps", "prefetch", "shader_cache"):
             self.assertEqual(cats[cat_id]["badge"], "caution")
             self.assertFalse(cats[cat_id]["default_checked"])
 
@@ -594,6 +594,7 @@ class TestBuildCategories(unittest.TestCase):
         for cat_id in (
             "user_temp", "windows_temp", "chrome_cache", "chrome_beta_cache",
             "firefox_cache", "edge_cache", "thumbnail_cache", "wer_reports",
+            "inet_cache", "system_wer",
         ):
             self.assertEqual(cats[cat_id]["badge"], "safe")
             self.assertTrue(cats[cat_id]["default_checked"])
@@ -968,6 +969,122 @@ class TestFirefoxCache(_FakeLocalAppData):
         self.assertEqual(self._paths(), [])
         self._clean(self._categories()["firefox_cache"])
         self.assertTrue(os.path.exists(precious))
+
+
+class TestSystemCaches(_FakeLocalAppData):
+    """Windows Internet Cache, System Error Reports and the (optional)
+    graphics shader cache: each must touch only its own folders."""
+
+    def setUp(self):
+        super().setUp()
+        self.programdata = os.path.join(self.root, "ProgramData")
+        os.makedirs(self.programdata)
+        self.locallow = os.path.join(self.root, "LocalLow")
+        self._saved_pd = os.environ.get("PROGRAMDATA")
+        os.environ["PROGRAMDATA"] = self.programdata
+
+    def tearDown(self):
+        if self._saved_pd is None:
+            os.environ.pop("PROGRAMDATA", None)
+        else:
+            os.environ["PROGRAMDATA"] = self._saved_pd
+        super().tearDown()
+
+    # ---- Windows Internet Cache
+    def test_internet_cache_is_safe_and_covers_only_inetcache(self):
+        cat = self._categories()["inet_cache"]
+        self.assertEqual(cat["paths"], [os.path.join(self.localapp, "Microsoft", "Windows", "INetCache")])
+        self.assertEqual(cat["badge"], "safe")
+        self.assertTrue(cat["default_checked"])
+        self.assertFalse(cat["needs_admin"])
+
+    def test_cleaning_internet_cache_leaves_its_neighbours_alone(self):
+        win = os.path.join(self.localapp, "Microsoft", "Windows")
+        junk = self._file(win, "INetCache", "IE", "ABCD", "page[1].htm")
+        thumbs = self._file(win, "Explorer", "thumbcache_32.db")
+        wer = self._file(win, "WER", "keep.txt")
+        self._clean(self._categories()["inet_cache"])
+        self.assertFalse(os.path.exists(junk))
+        self.assertTrue(os.path.exists(thumbs))
+        self.assertTrue(os.path.exists(wer))
+
+    # ---- System Error Reports
+    def test_system_error_reports_need_admin_and_cover_only_archive_and_queue(self):
+        cat = self._categories()["system_wer"]
+        wer = os.path.join(self.programdata, "Microsoft", "Windows", "WER")
+        self.assertEqual(cat["paths"], [os.path.join(wer, "ReportArchive"), os.path.join(wer, "ReportQueue")])
+        self.assertTrue(cat["needs_admin"])
+        self.assertEqual(cat["badge"], "safe")
+
+    def test_cleaning_system_error_reports_leaves_the_rest_of_programdata(self):
+        wer = os.path.join(self.programdata, "Microsoft", "Windows", "WER")
+        archived = self._file(wer, "ReportArchive", "AppCrash_x", "Report.wer")
+        queued = self._file(wer, "ReportQueue", "Critical_y", "Report.wer")
+        in_progress = self._file(wer, "Temp", "WER1234.tmp")
+        other = self._file(self.programdata, "Microsoft", "Windows", "Start Menu", "keep.lnk")
+        self._clean(self._categories()["system_wer"])
+        self.assertFalse(os.path.exists(archived))
+        self.assertFalse(os.path.exists(queued))
+        self.assertTrue(os.path.exists(in_progress))
+        self.assertTrue(os.path.exists(other))
+
+    def test_system_error_reports_have_no_paths_when_programdata_is_unknown(self):
+        os.environ.pop("PROGRAMDATA", None)
+        self.assertEqual(self._categories()["system_wer"]["paths"], [])
+
+    # ---- Graphics shader cache
+    def test_shader_cache_is_caution_off_by_default_and_not_for_quick_clean(self):
+        cats = self._categories()
+        cat = cats["shader_cache"]
+        self.assertEqual(cat["badge"], "caution")
+        self.assertFalse(cat["default_checked"])
+        # Quick Clean takes every "safe" category, so no safe category may
+        # reach into a shader folder (that would stutter games every day).
+        shader = set(cat["paths"])
+        for other in cats.values():
+            if other["badge"] == "safe":
+                self.assertFalse(shader & set(other["paths"]), other["id"])
+
+    def test_shader_cache_covers_exactly_the_known_cache_folders(self):
+        expected = {
+            os.path.join(self.localapp, "D3DSCache"),
+            os.path.join(self.localapp, "NVIDIA", "DXCache"),
+            os.path.join(self.localapp, "NVIDIA", "GLCache"),
+            os.path.join(self.localapp, "AMD", "DxCache"),
+            os.path.join(self.localapp, "AMD", "GLCache"),
+            os.path.join(self.locallow, "NVIDIA", "PerDriverVersion", "DXCache"),
+            os.path.join(self.locallow, "NVIDIA", "PerDriverVersion", "GLCache"),
+        }
+        self.assertEqual(set(self._categories()["shader_cache"]["paths"]), expected)
+
+    def test_cleaning_shader_cache_never_touches_driver_settings_or_other_folders(self):
+        gone = [
+            self._file(self.localapp, "D3DSCache", "abc", "shader.bin"),
+            self._file(self.localapp, "NVIDIA", "DXCache", "a.toc"),
+            self._file(self.localapp, "NVIDIA", "GLCache", "b.bin"),
+            self._file(self.localapp, "AMD", "DxCache", "c.bin"),
+            self._file(self.locallow, "NVIDIA", "PerDriverVersion", "DXCache", "d.bin"),
+        ]
+        kept = [
+            self._file(self.localapp, "NVIDIA", "NvBackend", "settings.json"),
+            self._file(self.localapp, "NVIDIA", "ComputeCache", "compute.bin"),
+            self._file(self.localapp, "AMD", "CN", "config.xml"),
+            self._file(self.locallow, "NVIDIA", "PerDriverVersion", "profile.dat"),
+        ]
+        self._clean(self._categories()["shader_cache"])
+        for path in gone:
+            self.assertFalse(os.path.exists(path), path)
+        for path in kept:
+            self.assertTrue(os.path.exists(path), path)
+        # the cache folders themselves stay; only their contents go
+        self.assertTrue(os.path.isdir(os.path.join(self.localapp, "NVIDIA", "DXCache")))
+
+    def test_no_system_cache_paths_when_the_environment_is_empty(self):
+        os.environ.pop("PROGRAMDATA", None)
+        os.environ.pop("LOCALAPPDATA", None)
+        cats = self._categories()
+        for cat_id in ("inet_cache", "system_wer", "shader_cache"):
+            self.assertEqual(cats[cat_id]["paths"], [], cat_id)
 
 
 if __name__ == "__main__":

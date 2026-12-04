@@ -4,7 +4,7 @@
 
 ## প্রজেক্ট কী
 
-Windows-এর জন্য একটা Junk cleanup + সিস্টেম মেইনটেন্যান্স Python/tkinter GUI অ্যাপ (নাম: **PC Cleaner**, বর্তমান ভার্সন **v1.6.3**), `.exe`-এ বিল্ড হয়। ব্যবহারকারী কোডিং জানেন না, মোবাইল থেকে কাজ করেন — তাই যেকোনো পরিবর্তন সবসময় স্পষ্ট বাংলা ব্যাখ্যাসহ, অ্যাপ্রুভাল নিয়ে করতে হবে।
+Windows-এর জন্য একটা Junk cleanup + সিস্টেম মেইনটেন্যান্স Python/tkinter GUI অ্যাপ (নাম: **PC Cleaner**, বর্তমান ভার্সন **v1.7.0**), `.exe`-এ বিল্ড হয়। ব্যবহারকারী কোডিং জানেন না, মোবাইল থেকে কাজ করেন — তাই যেকোনো পরিবর্তন সবসময় স্পষ্ট বাংলা ব্যাখ্যাসহ, অ্যাপ্রুভাল নিয়ে করতে হবে।
 
 **মূল উদ্দেশ্য (ব্যবহারকারীর নিজের ভাষায়, স্পষ্টভাবে বলা হয়েছে):** পিসিতে নিয়মিত জমে থাকা জাংক ফাইল ক্লিন রাখা, শাটডাউনের সময় এটা অটোমেটিক হওয়া, ব্রাউজার যেন স্মুথ ও দ্রুত থাকে সেজন্য ব্রাউজারে জমা ময়লা পরিষ্কার করা, আর সবচেয়ে গুরুত্বপূর্ণ — **এমন কোনো ফাইল কখনো ডিলিট না হওয়া যেটা কম্পিউটার চালাতে সমস্যা করে**। যেকোনো নতুন ফিচার বিবেচনা করার সময় এই চারটা লক্ষ্যের সাথে মেলে কিনা যাচাই করা উচিত — বিশেষ করে নিরাপত্তার শর্তটা (নিচের হার্ড গ্যারান্টি লিস্ট) কখনো শিথিল করা যাবে না, এমনকি স্পিড বা কনভিনিয়েন্সের জন্যও না।
 
@@ -30,13 +30,13 @@ Windows-এর জন্য একটা Junk cleanup + সিস্টেম �
 | `settings.py` | ভাষার পছন্দের স্থানীয় ফাইল (`%LOCALAPPDATA%\\PCCleaner\\settings.json`) |
 | `diagnostics.py` | ডায়াগনস্টিক রিপোর্ট তৈরি (`generate()`, `scrub()`); স্থানীয় ফাইল, নেটওয়ার্ক নেই |
 | `error_log.py` | এরর লগ (`error_log.json`) — এখনো প্রতিটা এররে লেখা হয়, শুধু দেখার UI নেই |
-| `test_*.py` | প্রতিটা মডিউলের ইউনিট/ইন্টিগ্রেশন টেস্ট (২৭০টা, GUI-সহ) |
+| `test_*.py` | প্রতিটা মডিউলের ইউনিট/ইন্টিগ্রেশন টেস্ট (২৭৯টা, GUI-সহ) |
 | `Start_Here.bat` / `build_exe.bat` / `run_tests.bat` | লঞ্চার / .exe বিল্ড (`PCCleaner.exe`, `--onedir`) / টেস্ট রানার |
 | `lint.bat` / `pyproject.toml` | ঐচ্ছিক dev-টুল: Ruff (lint) + mypy (type check) — অ্যাপে বান্ডেল হয় না, শুধু ডেভেলপমেন্টে ব্যবহার হয়
 
 ## যাচাইয়ের পদ্ধতি
 
-এই sandbox-এ `apt-get install python3-tk xvfb` করে `xvfb-run -a python3 -m unittest discover -p "test_*.py"` দিয়ে সব ২৭০টা টেস্ট (GUI-সহ) বাস্তবে চালিয়ে যাচাই করা যায়; GUI ভিজুয়াল যাচাইয়ের জন্য headless স্ক্রিনশটও নেওয়া যায়। কোড শুধু পড়ে অনুমান না করে সবসময় বাস্তবে চালিয়ে যাচাই করা হয়। CI (GitHub Actions) একই কাজ করে — `python3-tk` + `xvfb` ইনস্টল করে, `unittest discover` চালায়; Ruff হার্ড-ব্লকিং, mypy শুধু তথ্যের জন্য।
+এই sandbox-এ `apt-get install python3-tk xvfb` করে `xvfb-run -a python3 -m unittest discover -p "test_*.py"` দিয়ে সব ২৭৯টা টেস্ট (GUI-সহ) বাস্তবে চালিয়ে যাচাই করা যায়; GUI ভিজুয়াল যাচাইয়ের জন্য headless স্ক্রিনশটও নেওয়া যায়। কোড শুধু পড়ে অনুমান না করে সবসময় বাস্তবে চালিয়ে যাচাই করা হয়। CI (GitHub Actions) একই কাজ করে — `python3-tk` + `xvfb` ইনস্টল করে, `unittest discover` চালায়; Ruff হার্ড-ব্লকিং, mypy শুধু তথ্যের জন্য।
 
 **ফলাফল যাচাইয়ের নিয়ম (একবার ভুল হয়েছিল):** টেস্ট চালিয়ে শুধু আউটপুটে কোনো লেখা গুনে সিদ্ধান্ত নেওয়া যাবে না। প্রতিবার তিনটা জিনিস দেখতে হবে — **exit code, `Ran N tests` লাইন, আর `OK`/`FAILED`**। প্রসেস ক্র্যাশ করলে (exit 134, `Tcl_AsyncDelete`) `Ran` লাইনই থাকে না। ফ্ল্যাকি বা সময়-নির্ভর সমস্যা হলে পুরো স্যুট কমপক্ষে ৮ বার চালিয়ে দেখুন, আর আগে মূল কোডের বেসলাইনও মাপুন।
 
@@ -57,8 +57,8 @@ Windows-এর জন্য একটা Junk cleanup + সিস্টেম �
 
 প্রতিটা ক্যাটাগরিতে `"badge"` আছে — `"safe"` বা `"caution"`। **Quick Clean শুধু `safe` ক্যাটাগরি ছোঁয়,** `caution` কখনো না।
 
-- **safe + ডিফল্টে checked:** User Temp, Windows Temp, Chrome Cache, Chrome Beta Cache, Firefox Cache, Edge Cache, Thumbnail Cache, Error Reports, Recycle Bin
-- **caution + ডিফল্টে unchecked:** Crash Dumps, Prefetch
+- **safe + ডিফল্টে checked:** User Temp, Windows Temp, Chrome Cache, Chrome Beta Cache, Firefox Cache, Edge Cache, Thumbnail Cache, Windows Internet Cache, Error Reports, System Error Reports (Admin), Recycle Bin
+- **caution + ডিফল্টে unchecked:** Crash Dumps, Prefetch, Graphics Shader Cache (Quick Clean-এ কখনো আসে না — রোজ মুছলে গেম রোজ ধীরে লোড হতো; শুধু ক্যাশ ফোল্ডার, `NVIDIA`/`AMD` মা-ফোল্ডার কখনো না)
 - Windows Update Old Files ও Delivery Optimization সরানো হয়েছে (এই মেশিনে Windows Update স্থায়ীভাবে বন্ধ — `disable_windows_update.bat/.reg`)।
 - Chrome/Edge Cache ক্যাটাগরির `"paths"` ডাইনামিক (`cleaner_core._chromium_cache_paths()`): সব প্রোফাইল (শুধু Default নয়) × Cache, Code Cache, GPUCache, DawnCache, Service Worker ফোল্ডার — UI-তে নতুন বাটন ছাড়াই।
 - Chrome Beta Cache: একই `_chromium_cache_paths()` (ব্রাউজারের নাম "Chrome Beta"; `browser_core` এখন `Google\Chrome Beta\User Data` চেনে)। Firefox Cache: `_firefox_cache_paths()` — শুধু *লোকাল* প্রোফাইলের `cache2`/`startupCache`/`thumbnails`; Roaming মূল প্রোফাইল কখনো না (বুকমার্ক/পাসওয়ার্ড/কুকি সেখানে); Microsoft Store সংস্করণ সমর্থিত; symlink/junction অনুসরণ নেই। মালিক শুধু Chrome, Chrome Beta ও Firefox ব্যবহার করেন।
@@ -89,9 +89,9 @@ Windows-এর জন্য একটা Junk cleanup + সিস্টেম �
 
 ## পরিচিত সীমাবদ্ধতা
 - প্রথমবার চালাতে Windows-এ Python ইনস্টল থাকা আবশ্যক (bundled exe নেই)
-- Administrator ছাড়া চালালে কিছু ক্যাটাগরি (Windows Temp, Crash Dumps, Prefetch) স্কিপ হয় — অ্যাপ নিজেই জানায় ও "Restart as Administrator" বাটন দেয়
+- Administrator ছাড়া চালালে কিছু ক্যাটাগরি (Windows Temp, System Error Reports, Crash Dumps, Prefetch) স্কিপ হয় — অ্যাপ নিজেই জানায় ও "Restart as Administrator" বাটন দেয়
 - এই Linux sandbox-এ `vista` ttk থিম নেই (Windows-only) — শুধু `clam` ফলব্যাক ভিজুয়ালি যাচাই করা যায়
 
 ## ইতিহাস কোথায়
 
-এই ফাইল শুধু বর্তমান অবস্থা রাখে। ভার্সন-ধরে বিবরণ `README.md`-তে (v1.4.0–v1.6.3)। v1.4.3 (পারফরম্যান্স) ও v1.4.5 (লিন্ট/বাগ হান্ট)-সহ আগের সম্পূর্ণ লম্বা `PROGRESS.md` গিট হিস্ট্রিতে আছে: `git show cc32d43:PROGRESS.md`।
+এই ফাইল শুধু বর্তমান অবস্থা রাখে। ভার্সন-ধরে বিবরণ `README.md`-তে (v1.4.0–v1.7.0)। v1.4.3 (পারফরম্যান্স) ও v1.4.5 (লিন্ট/বাগ হান্ট)-সহ আগের সম্পূর্ণ লম্বা `PROGRESS.md` গিট হিস্ট্রিতে আছে: `git show cc32d43:PROGRESS.md`।

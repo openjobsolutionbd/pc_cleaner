@@ -2,7 +2,7 @@
 
 **সম্পূর্ণ প্রজেক্ট ডকুমেন্টেশন**
 
-ভার্সন: **v1.6.3**
+ভার্সন: **v1.7.0**
 সর্বশেষ হালনাগাদ: ডিসেম্বর ২০২৬
 
 Windows-এর জন্য একটা জাঙ্ক ক্লিনআপ + সিস্টেম মেইনটেন্যান্স অ্যাপ্লিকেশন। এই ডকুমেন্টে অ্যাপটা কী করে, কীভাবে চালাতে হয়, কীভাবে বিল্ড করতে হয়, নিরাপত্তা গ্যারান্টি কী, এবং প্রজেক্টের ফাইল কাঠামো — সবকিছু এক জায়গায় বিস্তারিতভাবে বলা আছে।
@@ -61,10 +61,13 @@ PC Cleaner একটা Windows ডেস্কটপ অ্যাপ্লি�
 | Firefox Browser Cache | Firefox-এর লোকাল প্রোফাইলের `cache2` (ওয়েবসাইটের কপি), `startupCache` ও `thumbnails` — সব প্রোফাইল জুড়ে। বুকমার্ক, পাসওয়ার্ড, হিস্ট্রি, কুকি (মূল Roaming প্রোফাইলে থাকে) কখনো ছোঁয়া হয় না। | 🟢 নিরাপদ | চালু |
 | Edge Browser Cache | একই রকম, কিন্তু Microsoft Edge-এর সব প্রোফাইলের জন্য। | 🟢 নিরাপদ | চালু |
 | Thumbnail Cache | ফোল্ডারের প্রিভিউ ছবি। আবার নিজে থেকে তৈরি হয়ে যায়। | 🟢 নিরাপদ | চালু |
+| Windows Internet Cache | Windows ও কিছু অ্যাপের জমানো ওয়েবের সাময়িক ফাইল (`INetCache`) — আপনার ব্রাউজারের নয়। নিজে থেকে আবার তৈরি হয়। | 🟢 নিরাপদ | চালু |
 | Error Report Files | শুধু ডায়াগনস্টিকসের জন্য রাখা ক্র্যাশ রিপোর্ট। | 🟢 নিরাপদ | চালু |
+| System Error Reports | পুরো PC-র জমানো ক্র্যাশ রিপোর্ট (`ProgramData\Microsoft\Windows\WER`-এর `ReportArchive` ও `ReportQueue`)। **Administrator লাগে।** | 🟢 নিরাপদ | চালু |
 | Recycle Bin | আপনি আগেই যা ডিলিট করেছেন, তা খালি করা। | 🟢 নিরাপদ | চালু |
 | Crash Dump Files (Minidump) | সিস্টেম ক্র্যাশ ডায়াগনস্টিক ফাইল। ক্র্যাশ ডিবাগ না করলে নিরাপদ। | 🟡 সতর্কতা | বন্ধ |
 | Prefetch Files (ঐচ্ছিক) | প্রোগ্রাম দ্রুত চালু করতে Windows-এর রাখা ফাইল। মুছলে প্রথমবার একটু ধীরে চালু হতে পারে। | 🟡 সতর্কতা | বন্ধ |
+| Graphics Shader Cache (ঐচ্ছিক) | DirectX, NVIDIA ও AMD-র জমানো গ্রাফিক্স শেডার (`D3DSCache`, `DXCache`, `GLCache`)। নিজে থেকে আবার তৈরি হয়, কিন্তু মোছার পর প্রথমবার গেম ধীরে খুলতে বা আটকে আটকে চলতে পারে — তাই Quick Clean-এ আসে না। | 🟡 সতর্কতা | বন্ধ |
 
 ---
 
@@ -106,7 +109,7 @@ python --version
 | `settings.py` | স্থানীয় সেটিংস ফাইল (ভাষার পছন্দ), কখনো exception দেয় না |
 | `diagnostics.py` | স্থানীয় ডায়াগনস্টিক রিপোর্ট (গোপনীয় তথ্য মুছে, কিছু নিজে পাঠায় না) |
 | `error_log.py` | এরর লগ রাখা (এখনো লেখা হয়, দেখার UI নেই) |
-| `test_*.py` | প্রতিটা মডিউলের জন্য স্বয়ংক্রিয় টেস্ট (২৭০টা, GUI-সহ) |
+| `test_*.py` | প্রতিটা মডিউলের জন্য স্বয়ংক্রিয় টেস্ট (২৭৯টা, GUI-সহ) |
 | `Start_Here.bat` | ডাবল-ক্লিক করে সরাসরি অ্যাপ চালানোর লঞ্চার |
 | `build_exe.bat` | Python সোর্স থেকে `PCCleaner.exe` বানানোর স্ক্রিপ্ট (`--onedir`) |
 | `run_tests.bat` | সব স্বয়ংক্রিয় টেস্ট চালানোর স্ক্রিপ্ট |
@@ -116,7 +119,7 @@ python --version
 
 ## ৭. স্বয়ংক্রিয় টেস্ট
 
-কোড ঠিকমতো কাজ করছে কিনা নিশ্চিত হতে **`run_tests.bat`**-এ ডাবল-ক্লিক করলেই ২৭০টা স্বয়ংক্রিয় টেস্ট চলবে (পুরো GUI ইন্টিগ্রেশন টেস্টসহ)। এর মধ্যে বিশেষভাবে গুরুত্বপূর্ণ কিছু টেস্ট আছে যেগুলো প্রতিবার কোড বদলালে নিশ্চিত করে যে হার্ড নিরাপত্তা গ্যারান্টিগুলো এখনো ঠিক আছে:
+কোড ঠিকমতো কাজ করছে কিনা নিশ্চিত হতে **`run_tests.bat`**-এ ডাবল-ক্লিক করলেই ২৭৯টা স্বয়ংক্রিয় টেস্ট চলবে (পুরো GUI ইন্টিগ্রেশন টেস্টসহ)। এর মধ্যে বিশেষভাবে গুরুত্বপূর্ণ কিছু টেস্ট আছে যেগুলো প্রতিবার কোড বদলালে নিশ্চিত করে যে হার্ড নিরাপত্তা গ্যারান্টিগুলো এখনো ঠিক আছে:
 
 - Cookies কখনো মোছা হচ্ছে না কিনা
 - Password ফাইল কখনো ছোঁয়া হচ্ছে না কিনা
@@ -130,7 +133,7 @@ python --version
 ## ৮. পরিচিত সীমাবদ্ধতা
 
 - প্রথমবার চালাতে ব্যবহারকারীর Windows মেশিনে Python ইনস্টল থাকা আবশ্যক — কোনো bundled exe সোর্স কোডের সাথে দেওয়া নেই, `build_exe.bat` চালিয়ে নিজে বানাতে হয় (`--onedir` মোডে, একটা `PCCleaner` ফোল্ডার হিসেবে)।
-- Administrator ছাড়া চালালে Windows Temp, Crash Dumps এবং Prefetch ক্যাটাগরি স্কিপ হয়ে যায় — অ্যাপ নিজেই এটা জানিয়ে দেয় এবং "Restart as Administrator" বাটন দেখায়।
+- Administrator ছাড়া চালালে Windows Temp, System Error Reports, Crash Dumps এবং Prefetch ক্যাটাগরি স্কিপ হয়ে যায় — অ্যাপ নিজেই এটা জানিয়ে দেয় এবং "Restart as Administrator" বাটন দেখায়।
 - ডেভেলপমেন্ট/টেস্টিং sandbox Linux-ভিত্তিক হওয়ায় Windows-এর আসল `vista` ttk থিম সেখানে পাওয়া যায় না — শুধু `clam` ফলব্যাক থিম ভিজুয়ালি যাচাই করা সম্ভব। চূড়ান্ত `vista` চেহারা ব্যবহারকারীকে নিজের Windows মেশিনে নিশ্চিত করতে হবে।
 
 ---
@@ -142,6 +145,8 @@ python --version
 ---
 
 ## ১০. ভার্সন হিস্ট্রি
+
+**v1.7.0** — ডিপ ক্লিন (ROADMAP-এর v1.7.0)। `cleaner_core.build_categories()`-এ তিনটা নতুন ক্যাটাগরি। `inet_cache`: `%LOCALAPPDATA%\Microsoft\Windows\INetCache`, safe, ডিফল্টে চালু। `system_wer`: `%PROGRAMDATA%\Microsoft\Windows\WER\ReportArchive` ও `ReportQueue` (চলমান রিপোর্টের `Temp` নয়), safe, ডিফল্টে চালু, `needs_admin=True`। `shader_cache` (নতুন `_shader_cache_paths()`): `%LOCALAPPDATA%\D3DSCache`, `NVIDIA\DXCache`/`GLCache`, `AMD\DxCache`/`GLCache` এবং `LocalLow\NVIDIA\PerDriverVersion\DXCache`/`GLCache` — সবসময় ক্যাশ ফোল্ডারটাই, কখনো তার মা-ফোল্ডার (`NVIDIA`/`AMD`) নয়, যাতে ড্রাইভারের সেটিংস ছোঁয়া না যায়। **নকশার সিদ্ধান্ত:** `shader_cache` ইচ্ছাকৃতভাবে `badge="caution"`, `default_checked=False`। Quick Clean সব `safe` ক্যাটাগরি ধরে, তাই এটা "safe" হলে রোজ মুছে গেম প্রতিবার ধীরে লোড হতো (একাধিক সূত্রে এই খরচের কথা আছে)। টেস্ট নিশ্চিত করে কোনো `safe` ক্যাটাগরির পথ শেডার ফোল্ডারের সাথে মেলে না। i18n-এ তিনটারই দুই ভাষার লেখা। ইচ্ছাকৃতভাবে বাদ: Office/Teams ক্যাশ (পথ অনিশ্চিত, ব্যবহারও অজানা), `%LOCALAPPDATA%\CrashDumps` (ডিবাগে লাগতে পারে), Brave/Opera/Vivaldi। ৯টা নতুন টেস্ট (মোট ২৭৯টা)। যাচাই: পুরো স্যুট (exit 0, `Ran 279 tests`, `OK`), Ruff পরিষ্কার, আর ৪টা ইচ্ছাকৃত বাগ ঢুকিয়ে দেখা গেছে টেস্টগুলো ধরে ফেলে।
 
 **v1.6.3** — Chrome Beta ও Firefox ক্যাশ ক্লিনআপ (ROADMAP-এর "ডিপ ক্লিন"-এর প্রথম অংশ; মালিক শুধু Chrome, Chrome Beta ও Firefox ব্যবহার করেন)। `cleaner_core.build_categories()`-এ দুটো নতুন ক্যাটাগরি: `chrome_beta_cache` (`browser_core._browser_profiles()` এখন `%LOCALAPPDATA%\Google\Chrome Beta\User Data` চেনে; Chrome-এর সাথে একই `_chromium_cache_paths()` ও সাবফোল্ডার তালিকা, কিন্তু ব্রাউজারের নাম আলাদা বলে কখনো মিশে না) এবং `firefox_cache` (নতুন `_firefox_local_profile_dirs()`/`_firefox_cache_paths()`)। Firefox-এর জন্য নিরাপত্তা-নকশা: শুধু *লোকাল* প্রোফাইল (`%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*` ও Microsoft Store সংস্করণের `Packages\Mozilla.Firefox_*\LocalCache\Local\...`) থেকে পথ বানানো হয়; তিনটা নির্দিষ্ট সাবফোল্ডার (`cache2`, `startupCache`, `thumbnails`) ছাড়া কিছু তালিকায় ঢোকে না; মূল Roaming প্রোফাইল পড়াই হয় না; symlink/junction প্রোফাইল ফোল্ডার বাদ। `browser_core.is_browser_running()`-এ "Chrome Beta" → `chrome.exe` (Chrome ও Beta একই এক্সিকিউটেবল, তাই একটা চললে দুটোই "চলছে")। i18n-এ দুই ভাষায় নতুন ক্যাটাগরির লেখা; নতুন টেস্ট `test_i18n`-এ নিশ্চিত করে ভবিষ্যতের প্রতিটা ক্যাটাগরির অনুবাদ আছে। ১৭টা নতুন টেস্ট (মোট ২৭০টা)। যাচাই: পুরো স্যুট (exit 0, `Ran 270 tests`, `OK`), Ruff পরিষ্কার, mypy আগের মতোই ৯৬টা (নতুন কোনো ত্রুটি যোগ হয়নি), আর ৩টা ইচ্ছাকৃত বাগ ঢুকিয়ে দেখা গেছে টেস্টগুলো ধরে ফেলে।
 

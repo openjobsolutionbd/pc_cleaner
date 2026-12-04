@@ -640,6 +640,33 @@ def _firefox_cache_paths(localapp: str) -> list:
     return paths
 
 
+def _shader_cache_paths(localapp: str, locallow: str) -> list:
+    """Folders where Windows and the GPU drivers keep compiled graphics
+    shaders. All of them are rebuilt on demand; the cost is only that a
+    game or graphics app can load slower or stutter the next time it runs.
+
+    Each entry is the cache folder itself, never its parent: deleting the
+    whole "NVIDIA" or "AMD" folder would also remove driver settings.
+    Newer NVIDIA drivers keep a per-driver cache under LocalLow (the
+    sibling of the Local folder), older ones under Local.
+    """
+    paths = []
+    if localapp:
+        paths += [
+            os.path.join(localapp, "D3DSCache"),                 # Windows DirectX, any GPU
+            os.path.join(localapp, "NVIDIA", "DXCache"),
+            os.path.join(localapp, "NVIDIA", "GLCache"),
+            os.path.join(localapp, "AMD", "DxCache"),
+            os.path.join(localapp, "AMD", "GLCache"),
+        ]
+    if locallow:
+        paths += [
+            os.path.join(locallow, "NVIDIA", "PerDriverVersion", "DXCache"),
+            os.path.join(locallow, "NVIDIA", "PerDriverVersion", "GLCache"),
+        ]
+    return paths
+
+
 def build_categories():
     """Returns the list of cleanable categories, with paths resolved for the
     current machine. Safe to call on any OS (paths just won't exist on
@@ -648,6 +675,10 @@ def build_categories():
     windir = _env("WINDIR", "C:\\Windows")
     localapp = _env("LOCALAPPDATA", "")
     temp = _env("TEMP", "")
+    programdata = _env("PROGRAMDATA", "")
+    # %LOCALAPPDATA% is ...\AppData\Local; some GPU drivers also use its
+    # sibling ...\AppData\LocalLow.
+    locallow = os.path.join(os.path.dirname(localapp.rstrip("\\/")), "LocalLow") if localapp else ""
     # Fetched once and reused for the Chrome, Chrome Beta and Edge cache
     # categories below, instead of each one triggering its own full
     # profile-folder scan (get_browser_profiles() always looks at every
@@ -732,6 +763,29 @@ def build_categories():
             "default_checked": True,
             "badge": "safe",
         },
+        {
+            "id": "inet_cache",
+            "name": "Windows Internet Cache",
+            "desc": "Temporary web files kept by Windows and some apps (not your browsers). Rebuilt automatically.",
+            "paths": [
+                os.path.join(localapp, "Microsoft", "Windows", "INetCache")
+            ] if localapp else [],
+            "needs_admin": False,
+            "default_checked": True,
+            "badge": "safe",
+        },
+        {
+            "id": "system_wer",
+            "name": "System Error Reports",
+            "desc": "Crash reports Windows keeps for the whole PC (not just your account). Only used for diagnostics.",
+            "paths": [
+                os.path.join(programdata, "Microsoft", "Windows", "WER", "ReportArchive"),
+                os.path.join(programdata, "Microsoft", "Windows", "WER", "ReportQueue"),
+            ] if programdata else [],
+            "needs_admin": True,
+            "default_checked": True,
+            "badge": "safe",
+        },
         # NOTE: "Windows Update Old Files" and "Delivery Optimization Files"
         # categories were removed here. This machine has Windows Update
         # permanently disabled at the OS level (see disable_windows_update.reg
@@ -758,6 +812,15 @@ def build_categories():
             "desc": "Files Windows keeps to speed up program launches. Deleting means the first launch after may be a bit slower.",
             "paths": [os.path.join(windir, "Prefetch")] if windir else [],
             "needs_admin": True,
+            "default_checked": False,
+            "badge": "caution",
+        },
+        {
+            "id": "shader_cache",
+            "name": "Graphics Shader Cache (Optional)",
+            "desc": "Saved graphics shaders (DirectX, NVIDIA, AMD). Rebuilt automatically, but a game can load slower or stutter the first time after clearing.",
+            "paths": _shader_cache_paths(localapp, locallow),
+            "needs_admin": False,
             "default_checked": False,
             "badge": "caution",
         },

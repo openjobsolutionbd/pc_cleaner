@@ -336,6 +336,21 @@ STRINGS = {
         "en": "Crash reports saved for diagnostics only.",
         "bn": "শুধু সমস্যা নির্ণয়ের জন্য রাখা ক্র্যাশ রিপোর্ট।",
     },
+    "cat.inet_cache.name": {"en": "Windows Internet Cache", "bn": "Windows ইন্টারনেট ক্যাশ"},
+    "cat.inet_cache.desc": {
+        "en": "Temporary web files kept by Windows and some apps (not your browsers). Rebuilt automatically.",
+        "bn": "Windows ও কিছু অ্যাপের জমানো ওয়েবের সাময়িক ফাইল (আপনার ব্রাউজারের নয়)। নিজে থেকে আবার তৈরি হয়।",
+    },
+    "cat.system_wer.name": {"en": "System Error Reports", "bn": "সিস্টেম এরর রিপোর্ট"},
+    "cat.system_wer.desc": {
+        "en": "Crash reports Windows keeps for the whole PC (not just your account). Only used for diagnostics.",
+        "bn": "পুরো PC-র জন্য Windows-এর জমানো ক্র্যাশ রিপোর্ট (শুধু আপনার অ্যাকাউন্টের নয়)। শুধু সমস্যা নির্ণয়ে লাগে।",
+    },
+    "cat.shader_cache.name": {"en": "Graphics Shader Cache (Optional)", "bn": "গ্রাফিক্স শেডার ক্যাশ (ঐচ্ছিক)"},
+    "cat.shader_cache.desc": {
+        "en": "Saved graphics shaders (DirectX, NVIDIA, AMD). Rebuilt automatically, but a game can load slower or stutter the first time after clearing.",
+        "bn": "DirectX, NVIDIA ও AMD-র জমানো গ্রাফিক্স শেডার। নিজে থেকে আবার তৈরি হয়, তবে মোছার পর প্রথমবার গেম ধীরে খুলতে বা আটকে আটকে চলতে পারে।",
+    },
     "cat.crash_dumps.name": {
         "en": "Crash Dump Files (Minidump)",
         "bn": "ক্র্যাশ ডাম্প ফাইল (Minidump)",
