@@ -542,7 +542,7 @@ def _env(name, default=""):
 
 # Every Chromium cache folder that quietly grows over time and can drag
 # a browser down — not just the main HTTP cache. Same subfolder names
-# for Chrome and Edge since both are Chromium-based.
+# for Chrome, Chrome Beta and Edge since all three are Chromium-based.
 _CHROMIUM_CACHE_SUBFOLDERS = [
     "Cache",
     "Code Cache",
@@ -556,20 +556,86 @@ _CHROMIUM_CACHE_SUBFOLDERS = [
 
 def _chromium_cache_paths(profiles: dict, browser_name: str) -> list:
     """Every cache subfolder, across every profile, for a Chromium-based
-    browser ("Chrome" or "Edge") — not just the Default profile's main
+    browser ("Chrome", "Chrome Beta" or "Edge") — not just the Default profile's main
     Cache folder. Paths that don't exist are simply skipped later by
     delete_dir_contents, so it's fine to list them speculatively.
 
     Takes an already-fetched profiles dict (from
     browser_core.get_browser_profiles()) rather than fetching it itself,
-    so building both the Chrome and Edge cache categories together only
-    scans the profile folders on disk once, not once per browser.
+    so building all the Chromium cache categories together only scans
+    the profile folders on disk once, not once per browser.
     """
     paths = []
     for _, (name, profile_dir) in profiles.items():
         if name != browser_name:
             continue
         for sub in _CHROMIUM_CACHE_SUBFOLDERS:
+            paths.append(os.path.join(profile_dir, sub))
+    return paths
+
+
+# Firefox keeps its profile in TWO places. The main profile (bookmarks,
+# history, saved logins, cookies, extensions) lives under %APPDATA%
+# (Roaming) and is never touched by this app. Only the *local* profile
+# folder under %LOCALAPPDATA% holds disposable cache, and only these
+# three subfolders of it are ever listed. Anything else in the local
+# folder (for example "safebrowsing", which Firefox would have to
+# download again) is deliberately left alone.
+_FIREFOX_CACHE_SUBFOLDERS = [
+    "cache2",        # the HTTP cache: copies of website files
+    "startupCache",  # speeds up launch; rebuilt automatically
+    "thumbnails",    # about:newtab page previews
+]
+
+
+def _firefox_local_profile_dirs(localapp: str) -> list:
+    """Firefox's *local* profile folders (the cache side, never the
+    Roaming side), sorted so results are stable. Two layouts exist:
+
+      - the normal installer from mozilla.org:
+        %LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\<id>.<name>
+      - the Microsoft Store build, which keeps the same folders inside
+        its package:
+        %LOCALAPPDATA%\\Packages\\Mozilla.Firefox_<id>\\LocalCache\\Local\\
+        Mozilla\\Firefox\\Profiles\\<id>.<name>
+
+    Symlinks and junctions are never followed. Returns [] when Firefox
+    isn't installed; never raises.
+    """
+    if not localapp:
+        return []
+
+    roots = [os.path.join(localapp, "Mozilla", "Firefox", "Profiles")]
+    try:
+        with os.scandir(os.path.join(localapp, "Packages")) as packages:
+            for pkg in packages:
+                if pkg.name.lower().startswith("mozilla.firefox_") and not _is_link_or_reparse_point(pkg):
+                    roots.append(os.path.join(
+                        pkg.path, "LocalCache", "Local", "Mozilla", "Firefox", "Profiles"
+                    ))
+    except OSError:
+        pass
+
+    profiles = []
+    for root in roots:
+        try:
+            with os.scandir(root) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False) and not _is_link_or_reparse_point(entry):
+                        profiles.append(entry.path)
+        except OSError:
+            continue
+    return sorted(profiles)
+
+
+def _firefox_cache_paths(localapp: str) -> list:
+    """Every Firefox cache subfolder, across every local profile. Like
+    _chromium_cache_paths, paths that don't exist are fine to list: the
+    deletion engine skips them.
+    """
+    paths = []
+    for profile_dir in _firefox_local_profile_dirs(localapp):
+        for sub in _FIREFOX_CACHE_SUBFOLDERS:
             paths.append(os.path.join(profile_dir, sub))
     return paths
 
@@ -582,10 +648,10 @@ def build_categories():
     windir = _env("WINDIR", "C:\\Windows")
     localapp = _env("LOCALAPPDATA", "")
     temp = _env("TEMP", "")
-    # Fetched once and reused for both the Chrome and Edge cache
+    # Fetched once and reused for the Chrome, Chrome Beta and Edge cache
     # categories below, instead of each one triggering its own full
-    # profile-folder scan (get_browser_profiles() always looks at both
-    # browsers regardless of which one the caller actually wants).
+    # profile-folder scan (get_browser_profiles() always looks at every
+    # browser regardless of which one the caller actually wants).
     browser_profiles = browser_core.get_browser_profiles() if localapp else {}
 
     categories = [
@@ -612,6 +678,24 @@ def build_categories():
             "name": "Chrome Browser Cache",
             "desc": "Temporary copies of website files/images, across every profile. Sites may load slightly slower the first time after clearing.",
             "paths": _chromium_cache_paths(browser_profiles, "Chrome"),
+            "needs_admin": False,
+            "default_checked": True,
+            "badge": "safe",
+        },
+        {
+            "id": "chrome_beta_cache",
+            "name": "Chrome Beta Browser Cache",
+            "desc": "Temporary copies of website files/images in Chrome Beta, across every profile. Sites may load slightly slower the first time after clearing.",
+            "paths": _chromium_cache_paths(browser_profiles, "Chrome Beta"),
+            "needs_admin": False,
+            "default_checked": True,
+            "badge": "safe",
+        },
+        {
+            "id": "firefox_cache",
+            "name": "Firefox Browser Cache",
+            "desc": "Firefox's temporary website files and start-up cache, across every profile. Bookmarks, passwords and logins are never touched.",
+            "paths": _firefox_cache_paths(localapp),
             "needs_admin": False,
             "default_checked": True,
             "badge": "safe",

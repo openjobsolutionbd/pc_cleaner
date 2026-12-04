@@ -285,6 +285,53 @@ class TestBrowserProfileDetection(unittest.TestCase):
         profiles = bc._browser_profiles()
         self.assertEqual(list(profiles.keys()), ["Chrome (Default)"])
 
+    def test_finds_chrome_beta_profiles_separately_from_chrome(self):
+        chrome_dir = os.path.join(self.localapp, "Google", "Chrome", "User Data")
+        beta_dir = os.path.join(self.localapp, "Google", "Chrome Beta", "User Data")
+        _make_profile(chrome_dir, "Default")
+        beta_default = _make_profile(beta_dir, "Default")
+        _make_profile(beta_dir, "Profile 1")
+        profiles = bc._browser_profiles()
+        self.assertEqual(
+            set(profiles),
+            {"Chrome (Default)", "Chrome Beta (Default)", "Chrome Beta (Profile 1)"},
+        )
+        self.assertEqual(profiles["Chrome Beta (Default)"], ("Chrome Beta", beta_default))
+
+
+class TestIsBrowserRunning(unittest.TestCase):
+    """is_browser_running() asks Windows' tasklist for one executable name.
+    Chrome and Chrome Beta are both chrome.exe, so Chrome Beta must be
+    checked under that name: an unknown browser name means "not running",
+    which would have let history clearing touch an open Chrome Beta.
+    """
+
+    def _run(self, browser, tasklist_output):
+        fake = unittest.mock.Mock(stdout=tasklist_output)
+        with unittest.mock.patch.object(bc, "is_windows", return_value=True), \
+             unittest.mock.patch.object(bc.subprocess, "run", return_value=fake) as run:
+            result = bc.is_browser_running(browser)
+        return result, run
+
+    def test_chrome_beta_is_checked_as_chrome_exe(self):
+        result, run = self._run("Chrome Beta", "chrome.exe    1234 Console    1    90,000 K")
+        self.assertTrue(result)
+        self.assertIn("IMAGENAME eq chrome.exe", run.call_args[0][0])
+
+    def test_not_running_when_the_executable_is_missing_from_tasklist(self):
+        result, _ = self._run("Chrome Beta", "INFO: No tasks are running which match the specified criteria.")
+        self.assertFalse(result)
+
+    def test_edge_is_still_checked_as_msedge_exe(self):
+        result, run = self._run("Edge", "msedge.exe 99 Console 1 50,000 K")
+        self.assertTrue(result)
+        self.assertIn("IMAGENAME eq msedge.exe", run.call_args[0][0])
+
+    def test_unknown_browser_is_not_reported_running_and_runs_nothing(self):
+        result, run = self._run("SomethingElse", "chrome.exe")
+        self.assertFalse(result)
+        run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

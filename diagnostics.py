@@ -242,7 +242,7 @@ def _startup_lines() -> list:
 def _browser_lines() -> list:
     profiles = browser_core.get_browser_profiles()
     if not profiles:
-        return ["No Chrome/Edge profiles found."]
+        return ["No Chrome/Chrome Beta/Edge profiles found."]
     lines = [f"{len(profiles)} profile(s): " + ", ".join(sorted(profiles))]
     for browser in sorted({browser for browser, _path in profiles.values()}):
         lines.append(f"{browser} running now: {browser_core.is_browser_running(browser)}")

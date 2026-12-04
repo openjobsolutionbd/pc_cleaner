@@ -228,8 +228,8 @@ STRINGS = {
         "bn": " (চালু আছে — আগে বন্ধ করুন)",
     },
     "br.none": {
-        "en": "No supported browsers found (Chrome/Edge).",
-        "bn": "কোনো সমর্থিত ব্রাউজার পাওয়া যায়নি (Chrome/Edge)।",
+        "en": "No supported browsers found (Chrome/Chrome Beta/Edge).",
+        "bn": "কোনো সমর্থিত ব্রাউজার পাওয়া যায়নি (Chrome/Chrome Beta/Edge)।",
     },
     "br.confirm": {
         "en": "Clear browsing history for all detected browsers?\n\nThis will NOT log you out of any site.",
@@ -310,6 +310,16 @@ STRINGS = {
     "cat.chrome_cache.desc": {
         "en": "Temporary copies of website files/images, across every profile. Sites may load slightly slower the first time after clearing.",
         "bn": "ওয়েবসাইটের ফাইল/ছবির সাময়িক কপি (সব প্রোফাইলে)। মোছার পর প্রথমবার সাইট একটু ধীরে খুলতে পারে।",
+    },
+    "cat.chrome_beta_cache.name": {"en": "Chrome Beta Browser Cache", "bn": "Chrome Beta ব্রাউজার ক্যাশ"},
+    "cat.chrome_beta_cache.desc": {
+        "en": "Temporary copies of website files/images in Chrome Beta, across every profile. Sites may load slightly slower the first time after clearing.",
+        "bn": "Chrome Beta-তে ওয়েবসাইটের ফাইল/ছবির সাময়িক কপি (সব প্রোফাইলে)। মোছার পর প্রথমবার সাইট একটু ধীরে খুলতে পারে।",
+    },
+    "cat.firefox_cache.name": {"en": "Firefox Browser Cache", "bn": "Firefox ব্রাউজার ক্যাশ"},
+    "cat.firefox_cache.desc": {
+        "en": "Firefox's temporary website files and start-up cache, across every profile. Bookmarks, passwords and logins are never touched.",
+        "bn": "Firefox-এর ওয়েবসাইটের সাময়িক ফাইল ও দ্রুত-চালুর ক্যাশ (সব প্রোফাইলে)। বুকমার্ক, পাসওয়ার্ড ও লগইন কখনো ছোঁয়া হয় না।",
     },
     "cat.edge_cache.name": {"en": "Edge Browser Cache", "bn": "Edge ব্রাউজার ক্যাশ"},
     "cat.edge_cache.desc": {

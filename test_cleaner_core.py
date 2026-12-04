@@ -592,8 +592,8 @@ class TestBuildCategories(unittest.TestCase):
         # routine clean covers them without extra taps.
         cats = {c["id"]: c for c in core.build_categories()}
         for cat_id in (
-            "user_temp", "windows_temp", "chrome_cache", "edge_cache",
-            "thumbnail_cache", "wer_reports",
+            "user_temp", "windows_temp", "chrome_cache", "chrome_beta_cache",
+            "firefox_cache", "edge_cache", "thumbnail_cache", "wer_reports",
         ):
             self.assertEqual(cats[cat_id]["badge"], "safe")
             self.assertTrue(cats[cat_id]["default_checked"])
@@ -784,6 +784,190 @@ class TestEmptyRecycleBin(unittest.TestCase):
         with unittest.mock.patch.object(core, "is_windows", return_value=True), \
              unittest.mock.patch("cleaner_core.ctypes.windll", fake_windll, create=True):
             self.assertFalse(core.empty_recycle_bin())
+
+
+class _FakeLocalAppData(unittest.TestCase):
+    """Base for tests that need a throwaway LOCALAPPDATA ("Local") and
+    APPDATA ("Roaming"), so no real browser folder is ever involved.
+    Has no tests of its own.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.localapp = os.path.join(self.root, "Local")
+        self.appdata = os.path.join(self.root, "Roaming")
+        os.makedirs(self.localapp)
+        os.makedirs(self.appdata)
+        self._saved_env = {k: os.environ.get(k) for k in ("LOCALAPPDATA", "APPDATA")}
+        os.environ["LOCALAPPDATA"] = self.localapp
+        os.environ["APPDATA"] = self.appdata
+
+    def tearDown(self):
+        for key, value in self._saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _file(self, *parts, content=b"x" * 100):
+        path = os.path.join(*parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(content)
+        return path
+
+    def _categories(self):
+        return {c["id"]: c for c in core.build_categories()}
+
+    def _clean(self, category):
+        """Runs the real deletion engine over every path of a category,
+        exactly as Quick Clean and Junk Cleanup do."""
+        for path in category["paths"]:
+            core.delete_dir_contents(path)
+
+
+class TestChromeBetaCache(_FakeLocalAppData):
+    """Chrome Beta keeps its own "User Data" folder next to Chrome's, so
+    it needs its own category - and must never mix with stable Chrome."""
+
+    def _beta_profile(self, name):
+        profile = os.path.join(self.localapp, "Google", "Chrome Beta", "User Data", name)
+        self._file(profile, "Preferences", content=b"{}")
+        return profile
+
+    def test_every_beta_profile_and_cache_folder_is_covered(self):
+        self._beta_profile("Default")
+        self._beta_profile("Profile 1")
+        paths = self._categories()["chrome_beta_cache"]["paths"]
+        user_data = os.path.join(self.localapp, "Google", "Chrome Beta", "User Data")
+        for profile in ("Default", "Profile 1"):
+            for sub in ("Cache", "Code Cache", "GPUCache"):
+                self.assertIn(os.path.join(user_data, profile, sub), paths)
+
+    def test_chrome_and_chrome_beta_never_mix(self):
+        self._beta_profile("Default")
+        self._file(self.localapp, "Google", "Chrome", "User Data", "Default", "Preferences", content=b"{}")
+        cats = self._categories()
+        beta_marker = os.sep + "Chrome Beta" + os.sep
+        self.assertTrue(cats["chrome_beta_cache"]["paths"])
+        self.assertTrue(cats["chrome_cache"]["paths"])
+        self.assertTrue(all(beta_marker in p for p in cats["chrome_beta_cache"]["paths"]))
+        self.assertFalse(any(beta_marker in p for p in cats["chrome_cache"]["paths"]))
+
+    def test_no_chrome_beta_means_empty_paths_not_a_crash(self):
+        self.assertEqual(self._categories()["chrome_beta_cache"]["paths"], [])
+
+    def test_cleaning_removes_cache_but_never_history_cookies_or_logins(self):
+        profile = self._beta_profile("Default")
+        history = self._file(profile, "History", content=b"history")
+        logins = self._file(profile, "Login Data", content=b"secret")
+        cookies = self._file(profile, "Network", "Cookies", content=b"cookie")
+        cache_file = self._file(profile, "Cache", "Cache_Data", "f_000001")
+        code_file = self._file(profile, "Code Cache", "js", "abc_0")
+
+        self._clean(self._categories()["chrome_beta_cache"])
+
+        self.assertFalse(os.path.exists(cache_file))
+        self.assertFalse(os.path.exists(code_file))
+        for keep in (history, logins, cookies):
+            self.assertTrue(os.path.exists(keep), keep)
+
+
+class TestFirefoxCache(_FakeLocalAppData):
+    """Firefox cache cleaning touches ONLY three cache folders inside the
+    *local* profile. The main profile (bookmarks, history, logins,
+    cookies, add-ons) lives under Roaming and must never be touched.
+    """
+
+    def _local_profile(self, name):
+        return os.path.join(self.localapp, "Mozilla", "Firefox", "Profiles", name)
+
+    def _paths(self):
+        return self._categories()["firefox_cache"]["paths"]
+
+    def test_no_firefox_means_empty_paths_not_a_crash(self):
+        self.assertEqual(self._paths(), [])
+
+    def test_every_local_profile_gets_exactly_the_three_cache_folders(self):
+        a = self._local_profile("abcd1234.default-release")
+        b = self._local_profile("wxyz5678.dev-edition-default")
+        os.makedirs(a)
+        os.makedirs(b)
+        expected = {os.path.join(p, sub) for p in (a, b) for sub in ("cache2", "startupCache", "thumbnails")}
+        self.assertEqual(set(self._paths()), expected)
+
+    def test_cleaning_empties_the_caches_but_leaves_the_rest_of_the_local_profile(self):
+        profile = self._local_profile("abcd1234.default-release")
+        entry = self._file(profile, "cache2", "entries", "E1")
+        startup = self._file(profile, "startupCache", "startupCache.8.little")
+        thumb = self._file(profile, "thumbnails", "t1.png")
+        safebrowsing = self._file(profile, "safebrowsing", "google-trackwhite.sbstore")
+        other = self._file(profile, "some_other_local_file.db")
+
+        self._clean(self._categories()["firefox_cache"])
+
+        for gone in (entry, startup, thumb):
+            self.assertFalse(os.path.exists(gone), gone)
+        for kept in (safebrowsing, other):
+            self.assertTrue(os.path.exists(kept), kept)
+        # The cache folders themselves stay: the engine only empties them.
+        for sub in ("cache2", "startupCache", "thumbnails"):
+            self.assertTrue(os.path.isdir(os.path.join(profile, sub)), sub)
+
+    def test_roaming_profile_is_never_listed_or_touched(self):
+        roaming = os.path.join(self.appdata, "Mozilla", "Firefox", "Profiles", "abcd1234.default-release")
+        keep = [
+            self._file(roaming, "places.sqlite"),
+            self._file(roaming, "logins.json"),
+            self._file(roaming, "key4.db"),
+            self._file(roaming, "cookies.sqlite"),
+            self._file(roaming, "extensions", "addon@example.xpi"),
+            # even a leftover cache2 on the Roaming side is not ours to touch
+            self._file(roaming, "cache2", "entries", "OLD"),
+        ]
+        self._file(self._local_profile("abcd1234.default-release"), "cache2", "entries", "E1")
+
+        paths = self._paths()
+        self.assertTrue(paths)
+        self.assertTrue(all(p.startswith(self.localapp) for p in paths))
+
+        self._clean(self._categories()["firefox_cache"])
+
+        for path in keep:
+            self.assertTrue(os.path.exists(path), path)
+
+    def test_microsoft_store_build_is_found_and_other_packages_ignored(self):
+        store_profile = os.path.join(
+            self.localapp, "Packages", "Mozilla.Firefox_n80bbvh6b1yt8", "LocalCache", "Local",
+            "Mozilla", "Firefox", "Profiles", "qrst9999.default-release",
+        )
+        os.makedirs(store_profile)
+        os.makedirs(os.path.join(
+            self.localapp, "Packages", "Other.App_123", "LocalCache", "Local",
+            "Mozilla", "Firefox", "Profiles", "x.default",
+        ))
+        paths = self._paths()
+        self.assertIn(os.path.join(store_profile, "cache2"), paths)
+        self.assertFalse(any("Other.App_123" in p for p in paths))
+
+    def test_stray_files_next_to_profiles_are_ignored(self):
+        self._file(self.localapp, "Mozilla", "Firefox", "Profiles", "notes.txt")
+        self.assertEqual(self._paths(), [])
+
+    def test_a_symlinked_profile_folder_is_never_followed(self):
+        real = os.path.join(self.root, "elsewhere", "real.default")
+        precious = self._file(real, "cache2", "entries", "PRECIOUS")
+        profiles_dir = os.path.join(self.localapp, "Mozilla", "Firefox", "Profiles")
+        os.makedirs(profiles_dir)
+        try:
+            os.symlink(real, os.path.join(profiles_dir, "link.default"), target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not supported on this platform/OS")
+
+        self.assertEqual(self._paths(), [])
+        self._clean(self._categories()["firefox_cache"])
+        self.assertTrue(os.path.exists(precious))
 
 
 if __name__ == "__main__":

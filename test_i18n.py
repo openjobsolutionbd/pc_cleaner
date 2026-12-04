@@ -9,9 +9,21 @@ import re
 import unittest
 import unittest.mock
 
+import cleaner_core
 import i18n
 
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
+
+
+class TestCategoryText(unittest.TestCase):
+    def test_every_junk_category_has_a_translated_name_and_description(self):
+        # A new cleaning category without catalog entries would silently
+        # show its English text even with the Bangla language selected.
+        for cat in cleaner_core.build_categories():
+            for field in ("name", "desc"):
+                key = f"cat.{cat['id']}.{field}"
+                with self.subTest(key=key):
+                    self.assertIn(key, i18n.STRINGS, f"{cat['id']} has no catalog entry: {key}")
 
 
 class TestCatalog(unittest.TestCase):

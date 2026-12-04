@@ -65,7 +65,7 @@ def _browser_profiles():
     browser profile found on this machine — including secondary
     profiles (Profile 1, Profile 2, ...), not just Default.
 
-    browser_name ("Chrome"/"Edge") is kept separate from the display
+    browser_name ("Chrome"/"Chrome Beta"/"Edge") is kept separate from the display
     label ("Chrome (Profile 1)") because callers need the plain browser
     name to check whether that browser's process is running.
 
@@ -79,6 +79,9 @@ def _browser_profiles():
 
     browser_paths = {
         "Chrome": os.path.join(localapp, "Google", "Chrome", "User Data"),
+        # Chrome Beta installs side by side with Chrome and keeps its own
+        # "User Data" folder (Chromium's documented default location).
+        "Chrome Beta": os.path.join(localapp, "Google", "Chrome Beta", "User Data"),
         "Edge": os.path.join(localapp, "Microsoft", "Edge", "User Data"),
     }
     for browser_name, user_data_dir in browser_paths.items():
@@ -105,7 +108,10 @@ def is_browser_running(browser_name: str) -> bool:
     """
     if not is_windows():
         return False
-    process_map = {"Chrome": "chrome.exe", "Edge": "msedge.exe"}
+    # Chrome and Chrome Beta both run as chrome.exe, so one of them
+    # running makes this True for both. That errs on the safe side: we
+    # skip a profile rather than touch a database that may be open.
+    process_map = {"Chrome": "chrome.exe", "Chrome Beta": "chrome.exe", "Edge": "msedge.exe"}
     exe = process_map.get(browser_name)
     if not exe:
         return False
