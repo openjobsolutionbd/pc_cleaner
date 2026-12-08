@@ -110,19 +110,3 @@ def read_errors(log_file: str = None) -> list:
             return data if isinstance(data, list) else []
     except (json.JSONDecodeError, OSError):
         return []
-
-
-def clear_errors(log_file: str = None) -> bool:
-    """Deletes the error log file. Returns True if the file is gone
-    afterward (including when it never existed)."""
-    path = log_file or default_log_path()
-    try:
-        if os.path.exists(path):
-            os.remove(path)
-        return True
-    except OSError:
-        return False
-
-
-def count_errors(log_file: str = None) -> int:
-    return len(read_errors(log_file))

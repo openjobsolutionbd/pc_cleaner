@@ -1,12 +1,14 @@
 # PC Cleaner — প্রজেক্ট প্রেক্ষাপট
 
+**v1.7.2:** অ্যাপে আর ব্যবহার না হওয়া কোড (পুরনো System Tools, Windows Update সার্ভিস নিয়ন্ত্রণ, এরর লগ গোনা/মোছা) এবং `disable_windows_update.bat/.reg` সরানো হয়েছে। ফিচার আগের মতোই।
+
 **v1.7.1:** ক্লিন চলার সময় এখন দেখা যায় কাজ হচ্ছে — Quick Clean-এ চলমান বার, ফাইল গোনা ও এখনকার ফাইলের নাম; Junk Cleanup-এর লগে মোছা ফাইলের তালিকা।
 
 > এই ফাইলটা নতুন চ্যাটে zip আপলোড করলে দ্রুত প্রজেক্ট বোঝার জন্য। পুরনো কাজের ডিটেইল লগ রাখা হয় না — শুধু বর্তমান অবস্থা।
 
 ## প্রজেক্ট কী
 
-Windows-এর জন্য একটা Junk cleanup + সিস্টেম মেইনটেন্যান্স Python/tkinter GUI অ্যাপ (নাম: **PC Cleaner**, বর্তমান ভার্সন **v1.7.1**), `.exe`-এ বিল্ড হয়। ব্যবহারকারী কোডিং জানেন না, মোবাইল থেকে কাজ করেন — তাই যেকোনো পরিবর্তন সবসময় স্পষ্ট বাংলা ব্যাখ্যাসহ, অ্যাপ্রুভাল নিয়ে করতে হবে।
+Windows-এর জন্য একটা Junk cleanup + সিস্টেম মেইনটেন্যান্স Python/tkinter GUI অ্যাপ (নাম: **PC Cleaner**, বর্তমান ভার্সন **v1.7.2**), `.exe`-এ বিল্ড হয়। ব্যবহারকারী কোডিং জানেন না, মোবাইল থেকে কাজ করেন — তাই যেকোনো পরিবর্তন সবসময় স্পষ্ট বাংলা ব্যাখ্যাসহ, অ্যাপ্রুভাল নিয়ে করতে হবে।
 
 **মূল উদ্দেশ্য (ব্যবহারকারীর নিজের ভাষায়, স্পষ্টভাবে বলা হয়েছে):** পিসিতে নিয়মিত জমে থাকা জাংক ফাইল ক্লিন রাখা, শাটডাউনের সময় এটা অটোমেটিক হওয়া, ব্রাউজার যেন স্মুথ ও দ্রুত থাকে সেজন্য ব্রাউজারে জমা ময়লা পরিষ্কার করা, আর সবচেয়ে গুরুত্বপূর্ণ — **এমন কোনো ফাইল কখনো ডিলিট না হওয়া যেটা কম্পিউটার চালাতে সমস্যা করে**। যেকোনো নতুন ফিচার বিবেচনা করার সময় এই চারটা লক্ষ্যের সাথে মেলে কিনা যাচাই করা উচিত — বিশেষ করে নিরাপত্তার শর্তটা (নিচের হার্ড গ্যারান্টি লিস্ট) কখনো শিথিল করা যাবে না, এমনকি স্পিড বা কনভিনিয়েন্সের জন্যও না।
 
@@ -25,20 +27,20 @@ Windows-এর জন্য একটা Junk cleanup + সিস্টেম �
 | `pc_cleaner.py` | মেইন GUI, Theme/styling, `__version__`। ৪টা ট্যাব: Quick Clean, Junk Cleanup, Browser & Network, Startup Manager |
 | `cleaner_core.py` | Junk file ক্লিনআপ লজিক |
 | `browser_core.py` | ব্রাউজার হিস্ট্রি/ক্যাশ ক্লিনআপ |
-| `system_tools.py` | Disk analyzer, empty folder finder, icon cache, drive helpers, root/critical-folder protection (v1.5.9 থেকে `is_protected_root` আসল সংজ্ঞা `cleaner_core.py`-তে, এখানে re-export) — **GUI ট্যাব v1.4.0-এ সরানো হয়েছে, মডিউল ও টেস্ট রয়ে গেছে** (header-এর ফ্রি-স্পেস pill এখনো এটা ব্যবহার করে) |
+| `system_tools.py` | ফ্রি ডিস্ক স্পেস দেখার ফাংশন (হেডার ও ডায়াগনস্টিক রিপোর্ট) |
 | `startup_manager.py` | Startup প্রোগ্রাম চালু/বন্ধ (registry backup key: `PCCleanerBackup`) — Startup Manager ট্যাবে |
 | `history_log.py` | ক্লিনআপ লগ (ডেটা ফোল্ডার: `%LOCALAPPDATA%\PCCleaner`) — এখনো প্রতিটা ক্লিনআপে লেখা হয়, শুধু দেখার UI নেই |
 | `i18n.py` | সব দৃশ্যমান লেখা বাংলা/ইংরেজিতে (`t()`, `cat_name()`, `cat_desc()`); ডিফল্ট ভাষা `DEFAULT_LANG` |
 | `settings.py` | ভাষার পছন্দের স্থানীয় ফাইল (`%LOCALAPPDATA%\\PCCleaner\\settings.json`) |
 | `diagnostics.py` | ডায়াগনস্টিক রিপোর্ট তৈরি (`generate()`, `scrub()`); স্থানীয় ফাইল, নেটওয়ার্ক নেই |
 | `error_log.py` | এরর লগ (`error_log.json`) — এখনো প্রতিটা এররে লেখা হয়, শুধু দেখার UI নেই |
-| `test_*.py` | প্রতিটা মডিউলের ইউনিট/ইন্টিগ্রেশন টেস্ট (২৮০টা, GUI-সহ) |
+| `test_*.py` | প্রতিটা মডিউলের ইউনিট/ইন্টিগ্রেশন টেস্ট (২৫১টা, GUI-সহ) |
 | `Start_Here.bat` / `build_exe.bat` / `run_tests.bat` | লঞ্চার / .exe বিল্ড (`PCCleaner.exe`, `--onedir`) / টেস্ট রানার |
 | `lint.bat` / `pyproject.toml` | ঐচ্ছিক dev-টুল: Ruff (lint) + mypy (type check) — অ্যাপে বান্ডেল হয় না, শুধু ডেভেলপমেন্টে ব্যবহার হয়
 
 ## যাচাইয়ের পদ্ধতি
 
-এই sandbox-এ `apt-get install python3-tk xvfb` করে `xvfb-run -a python3 -m unittest discover -p "test_*.py"` দিয়ে সব ২৮০টা টেস্ট (GUI-সহ) বাস্তবে চালিয়ে যাচাই করা যায়; GUI ভিজুয়াল যাচাইয়ের জন্য headless স্ক্রিনশটও নেওয়া যায়। কোড শুধু পড়ে অনুমান না করে সবসময় বাস্তবে চালিয়ে যাচাই করা হয়। CI (GitHub Actions) একই কাজ করে — `python3-tk` + `xvfb` ইনস্টল করে, `unittest discover` চালায়; Ruff হার্ড-ব্লকিং, mypy শুধু তথ্যের জন্য।
+এই sandbox-এ `apt-get install python3-tk xvfb` করে `xvfb-run -a python3 -m unittest discover -p "test_*.py"` দিয়ে সব ২৫১টা টেস্ট (GUI-সহ) বাস্তবে চালিয়ে যাচাই করা যায়; GUI ভিজুয়াল যাচাইয়ের জন্য headless স্ক্রিনশটও নেওয়া যায়। কোড শুধু পড়ে অনুমান না করে সবসময় বাস্তবে চালিয়ে যাচাই করা হয়। CI (GitHub Actions) একই কাজ করে — `python3-tk` + `xvfb` ইনস্টল করে, `unittest discover` চালায়; Ruff হার্ড-ব্লকিং, mypy শুধু তথ্যের জন্য।
 
 **ফলাফল যাচাইয়ের নিয়ম (একবার ভুল হয়েছিল):** টেস্ট চালিয়ে শুধু আউটপুটে কোনো লেখা গুনে সিদ্ধান্ত নেওয়া যাবে না। প্রতিবার তিনটা জিনিস দেখতে হবে — **exit code, `Ran N tests` লাইন, আর `OK`/`FAILED`**। প্রসেস ক্র্যাশ করলে (exit 134, `Tcl_AsyncDelete`) `Ran` লাইনই থাকে না। ফ্ল্যাকি বা সময়-নির্ভর সমস্যা হলে পুরো স্যুট কমপক্ষে ৮ বার চালিয়ে দেখুন, আর আগে মূল কোডের বেসলাইনও মাপুন।
 
@@ -49,7 +51,7 @@ Windows-এর জন্য একটা Junk cleanup + সিস্টেম �
 পাঁচটা হার্ড গ্যারান্টির প্রতিটার পেছনে নির্দিষ্ট কোড ও টেস্ট আছে। এগুলো ছোঁয়ার আগে সংশ্লিষ্ট টেস্ট পড়ুন।
 
 - **Password/Cookies কখনো ছোঁয়া হয় না:** `browser_core.py` শুধু `History` ফাইল খোলে (একটা অস্থায়ী কপিতে কাজ করে, তারপর বসায়); `Cookies`/`Login Data` কখনো খোলে না — `test_browser_core.py` ফাইলের বাইট পর্যন্ত মিলিয়ে দেখে। হিস্ট্রি মোছার পর মূল ফোল্ডারের পুরনো `-wal`/`-shm` ফাইলও মোছা হয় (নইলে SQLite সেগুলো replay করে মোছা হিস্ট্রি ফিরিয়ে আনত), `PRAGMA secure_delete=ON` + best-effort `VACUUM` দিয়ে মোছা URL ফাইলের ভেতরেও থাকে না।
-- **root/critical ফোল্ডার কখনো মোছা হয় না:** `is_protected_root()`/`is_drive_root()`-এর আসল সংজ্ঞা `cleaner_core.py`-তে (`system_tools` re-export করে)। আসল মোছার ইঞ্জিন `delete_dir_contents()` শুরুতেই এমন পথ প্রত্যাখ্যান করে (`summary["refused"]`); Quick Clean/Junk Cleanup ব্যবহারকারীকে স্পষ্ট বার্তা দেয় ও ওই ক্যাটাগরিকে "cleaned" গণ্য করে না। `delete_empty_folders` প্রতিটা পথ মোছার ঠিক আগে আবার যাচাই করে (double-validation)। `TEMP` RAM-ডিস্ক রুট হলে বাদ পড়ে + বার্তা; headless `--auto-clean`-এ নীরবে বাদ। **নতুন ক্যাটাগরি = নতুন মোছার পথ** — তাই Quick Clean-এ নতুন safe ক্যাটাগরি যোগ করার আগে গার্ডসহ আলাদা রিভিউ লাগে।
+- **root/critical ফোল্ডার কখনো মোছা হয় না:** `is_protected_root()`/`is_drive_root()`-এর আসল সংজ্ঞা `cleaner_core.py`-তে। আসল মোছার ইঞ্জিন `delete_dir_contents()` শুরুতেই এমন পথ প্রত্যাখ্যান করে (`summary["refused"]`); Quick Clean/Junk Cleanup ব্যবহারকারীকে স্পষ্ট বার্তা দেয় ও ওই ক্যাটাগরিকে "cleaned" গণ্য করে না। `TEMP` RAM-ডিস্ক রুট হলে বাদ পড়ে + বার্তা; headless `--auto-clean`-এ নীরবে বাদ। **নতুন ক্যাটাগরি = নতুন মোছার পথ** — তাই Quick Clean-এ নতুন safe ক্যাটাগরি যোগ করার আগে গার্ডসহ আলাদা রিভিউ লাগে।
 - **মোছার আচরণ:** symlink/junction কখনো অনুসরণ বা মোছা হয় না; locked ফাইল স্কিপ হয় কিন্তু বাকি সব মোছা চলে (সাবফোল্ডারের ভেতরেও); read-only ফাইলে শুধু write-bit যোগ করে একবার আবার চেষ্টা হয়; `file_filter` থাকলে (Thumbnail Cache) স্ক্যানের সাইজও ফিল্টার মেনে গোনা হয়, যাতে স্ক্রিনের সংখ্যা আসল ক্লিনের সাথে মেলে। Recycle Bin খালি হয়েছে কিনা HRESULT দেখে নয়, কল-পরবর্তী সাইজ `== 0` দেখে যাচাই হয়।
 - **Startup Manager-এর disable সবসময় reversible:** রেজিস্ট্রি মান `Software\PCCleanerBackup\DisabledRun`-এ, শর্টকাট `Disabled (PCCleaner)` সাবফোল্ডারে সরে। গন্তব্যে **ভিন্ন** কিছু থাকলে কিছু না বদলে `False` + লগ (নীরব ওভাররাইট নেই); **হুবহু এক** থাকলে সরানো চলে। কপি সফল কিন্তু মুছতে ব্যর্থ হলে কপি rollback হয় — একই আইটেম দুবার দেখানো ঠেকাতে।
 - **অফলাইন:** `test_no_network_guarantee.py` প্রতিটা `.py` ফাইল `ast` দিয়ে পড়ে network লাইব্রেরি ইম্পোর্ট ধরে। (ROADMAP-এ ভবিষ্যতে এর রূপ বদলানোর পরিকল্পনা আছে — সেটা ইচ্ছাকৃতভাবে, মালিকের অনুমোদনে।)
@@ -61,7 +63,7 @@ Windows-এর জন্য একটা Junk cleanup + সিস্টেম �
 
 - **safe + ডিফল্টে checked:** User Temp, Windows Temp, Chrome Cache, Chrome Beta Cache, Firefox Cache, Edge Cache, Thumbnail Cache, Windows Internet Cache, Error Reports, System Error Reports (Admin), Recycle Bin
 - **caution + ডিফল্টে unchecked:** Crash Dumps, Prefetch, Graphics Shader Cache (Quick Clean-এ কখনো আসে না — রোজ মুছলে গেম রোজ ধীরে লোড হতো; শুধু ক্যাশ ফোল্ডার, `NVIDIA`/`AMD` মা-ফোল্ডার কখনো না)
-- Windows Update Old Files ও Delivery Optimization সরানো হয়েছে (এই মেশিনে Windows Update স্থায়ীভাবে বন্ধ — `disable_windows_update.bat/.reg`)।
+- Windows Update Old Files ও Delivery Optimization সরানো হয়েছে।
 - Chrome/Edge Cache ক্যাটাগরির `"paths"` ডাইনামিক (`cleaner_core._chromium_cache_paths()`): সব প্রোফাইল (শুধু Default নয়) × Cache, Code Cache, GPUCache, DawnCache, Service Worker ফোল্ডার — UI-তে নতুন বাটন ছাড়াই।
 - Chrome Beta Cache: একই `_chromium_cache_paths()` (ব্রাউজারের নাম "Chrome Beta"; `browser_core` এখন `Google\Chrome Beta\User Data` চেনে)। Firefox Cache: `_firefox_cache_paths()` — শুধু *লোকাল* প্রোফাইলের `cache2`/`startupCache`/`thumbnails`; Roaming মূল প্রোফাইল কখনো না (বুকমার্ক/পাসওয়ার্ড/কুকি সেখানে); Microsoft Store সংস্করণ সমর্থিত; symlink/junction অনুসরণ নেই। মালিক শুধু Chrome, Chrome Beta ও Firefox ব্যবহার করেন।
 - Quick Clean-এর রান history-তে `mode: "quick"` হিসেবে লগ হয়। `_quick_clean_done`-এ history-সেভ ব্যর্থতার সতর্কতা ও "কত খালি হলো" বার্তা একসাথে দেখানো হয় (একবার একটা অন্যটাকে ঢেকে দিচ্ছিল — টেস্ট আছে)।

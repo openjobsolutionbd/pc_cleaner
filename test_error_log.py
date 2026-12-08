@@ -72,25 +72,6 @@ class TestErrorLog(unittest.TestCase):
             f.write("{not valid json")
         self.assertEqual(el.read_errors(self.log_file), [])
 
-    def test_count_errors(self):
-        self.assertEqual(el.count_errors(self.log_file), 0)
-        try:
-            raise ValueError("x")
-        except ValueError as exc:
-            el.record("ctx", exc, log_file=self.log_file)
-        self.assertEqual(el.count_errors(self.log_file), 1)
-
-    def test_clear_errors_removes_all_entries(self):
-        try:
-            raise ValueError("x")
-        except ValueError as exc:
-            el.record("ctx", exc, log_file=self.log_file)
-        self.assertEqual(el.count_errors(self.log_file), 1)
-        self.assertTrue(el.clear_errors(self.log_file))
-        self.assertEqual(el.count_errors(self.log_file), 0)
-
-    def test_clear_errors_when_file_missing_is_still_success(self):
-        self.assertTrue(el.clear_errors(self.log_file))
 
     def test_concurrent_writes_do_not_lose_entries(self):
         """Same guarantee as history_log.py: two errors logged from

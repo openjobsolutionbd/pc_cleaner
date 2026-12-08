@@ -33,7 +33,7 @@ import i18n
 import settings
 
 
-__version__ = "1.7.1"
+__version__ = "1.7.2"
 
 
 # ----------------------------------------------------------------------
@@ -883,19 +883,6 @@ class CleanerApp:
                     log(i18n.t("junk.log.bin_failed"))
                 continue
 
-            # For categories that require the Windows Update service to be
-            # stopped first, check the outcome before touching any files:
-            #   "stopped"         — we stopped it; clean, then restart.
-            #   "already_stopped" — already down; safe to clean, no restart.
-            #   "failed"          — still running; skip entirely to avoid
-            #                       corrupting a cache that's in active use.
-            service_state = None
-            if cat.get("stop_service"):
-                service_state = cleaner_core.stop_windows_update_service(log)
-                if service_state == "failed":
-                    log(i18n.t("junk.log.service_fail", name=i18n.cat_name(cat)))
-                    continue
-
             log("▶ " + i18n.cat_name(cat))
             cat_freed = 0
             refused_count = 0
@@ -905,9 +892,6 @@ class CleanerApp:
                 cat_freed += summary["deleted_bytes"]
                 if summary.get("refused"):
                     refused_count += 1
-
-            if service_state == "stopped":
-                cleaner_core.start_windows_update_service(log)
 
             if cat["paths"] and refused_count == len(cat["paths"]):
                 log(i18n.t("junk.log.protected", name=i18n.cat_name(cat)))
@@ -1179,19 +1163,10 @@ def run_auto_clean():
                         cleaned_ids.append(cat["id"])
                     continue
 
-                service_state = None
-                if cat.get("stop_service"):
-                    service_state = cleaner_core.stop_windows_update_service()
-                    if service_state == "failed":
-                        continue   # skip category — service still running
-
                 file_filter = cat.get("file_filter")
                 for p in cat["paths"]:
                     summary = cleaner_core.delete_dir_contents(p, file_filter=file_filter)
                     total_freed += summary["deleted_bytes"]
-
-                if service_state == "stopped":
-                    cleaner_core.start_windows_update_service()
                 cleaned_ids.append(cat["id"])
             except Exception as exc:
                 try:

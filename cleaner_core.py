@@ -16,7 +16,6 @@ import os
 import stat
 import ctypes
 import ctypes.wintypes
-import subprocess
 
 import browser_core
 
@@ -50,7 +49,7 @@ def format_size(num_bytes: int) -> str:
 # Used by delete_dir_contents() below (so NO cleaning category can ever
 # be pointed at a drive root or a critical folder - e.g. if the TEMP
 # environment variable has been set to the user's Documents folder), and
-# re-exported by system_tools.py for the folder tools there.
+# used by delete_dir_contents().
 #
 # is_protected_root() rejects:
 #   - a drive root itself ("C:\", "C:/", "/")
@@ -483,59 +482,6 @@ def empty_recycle_bin() -> bool:
         return False
 
 
-def stop_windows_update_service(log=None) -> str:
-    """Attempts to stop the Windows Update service (wuauserv).
-
-    Returns one of three string tokens so callers can act correctly:
-
-      "stopped"         — service was running and we stopped it;
-                          caller should restart it after cleanup.
-      "already_stopped" — service was not running to begin with;
-                          cleanup is safe to proceed, no restart needed.
-      "failed"          — service is running but we could not stop it;
-                          caller should skip this category entirely to
-                          avoid corrupting a partially-written cache.
-
-    'net stop' exit code 2 with the "not started" message means the
-    service is already down — this is treated as safe, not as an error,
-    because deleting the cache while the service is stopped is exactly
-    what we want regardless of who stopped it.
-    """
-    if log is None:
-        log = lambda msg: None
-    if not is_windows():
-        return "already_stopped"
-    try:
-        result = subprocess.run(["net", "stop", "wuauserv"], capture_output=True, text=True, timeout=30)
-        if result.returncode == 0:
-            return "stopped"
-        # "The service has not been started." — service already down, safe to proceed.
-        combined = (result.stderr + result.stdout).lower()
-        if "not been started" in combined or "not started" in combined:
-            return "already_stopped"
-        log(f"Could not stop Windows Update service: {result.stderr.strip() or result.stdout.strip()}")
-        return "failed"
-    except Exception as e:
-        log(f"Could not stop Windows Update service: {e}")
-        return "failed"
-
-
-def start_windows_update_service(log=None) -> bool:
-    if log is None:
-        log = lambda msg: None
-    if not is_windows():
-        return False
-    try:
-        result = subprocess.run(["net", "start", "wuauserv"], capture_output=True, text=True, timeout=30)
-        if result.returncode == 0:
-            return True
-        log(f"Could not start Windows Update service: {result.stderr.strip() or result.stdout.strip()}")
-        return False
-    except Exception as e:
-        log(f"Could not start Windows Update service: {e}")
-        return False
-
-
 # ---------------------------------------------------------------------------
 # Category definitions
 # ---------------------------------------------------------------------------
@@ -790,17 +736,7 @@ def build_categories():
             "default_checked": True,
             "badge": "safe",
         },
-        # NOTE: "Windows Update Old Files" and "Delivery Optimization Files"
-        # categories were removed here. This machine has Windows Update
-        # permanently disabled at the OS level (see disable_windows_update.reg
-        # / .bat), so wuauserv is set to Disabled — meaning every single
-        # cleaning run would call stop_windows_update_service(), always get
-        # "failed" back (a disabled service can't be stopped), and log a
-        # confusing "Could not stop Windows Update service" message despite
-        # nothing being wrong. Removing the category entirely avoids both
-        # the pointless service-control code path and that misleading log
-        # noise. stop_windows_update_service()/start_windows_update_service()
-        # are left in place below in case Windows Update is ever re-enabled.
+        # NOTE: Windows Update cache categories are intentionally not offered.
         {
             "id": "crash_dumps",
             "name": "Crash Dump Files (Minidump)",

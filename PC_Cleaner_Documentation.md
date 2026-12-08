@@ -2,7 +2,7 @@
 
 **সম্পূর্ণ প্রজেক্ট ডকুমেন্টেশন**
 
-ভার্সন: **v1.7.0**
+ভার্সন: **v1.7.2**
 সর্বশেষ হালনাগাদ: ডিসেম্বর ২০২৬
 
 Windows-এর জন্য একটা জাঙ্ক ক্লিনআপ + সিস্টেম মেইনটেন্যান্স অ্যাপ্লিকেশন। এই ডকুমেন্টে অ্যাপটা কী করে, কীভাবে চালাতে হয়, কীভাবে বিল্ড করতে হয়, নিরাপত্তা গ্যারান্টি কী, এবং প্রজেক্টের ফাইল কাঠামো — সবকিছু এক জায়গায় বিস্তারিতভাবে বলা আছে।
@@ -102,7 +102,7 @@ python --version
 | `pc_cleaner.py` | মূল অ্যাপ — GUI, থিম, ৪টা ট্যাব একসাথে জোড়া লাগায় |
 | `cleaner_core.py` | Junk file ক্লিনআপের মূল লজিক ও ক্যাটাগরি লিস্ট |
 | `browser_core.py` | ব্রাউজার হিস্ট্রি ও ক্যাশ ক্লিনআপ (Cookies কখনো ছোঁয় না) |
-| `system_tools.py` | Disk analyzer, empty folder finder, icon cache, drive helper, root-protection guard — GUI ট্যাব সরানো হয়েছে, মডিউল রয়ে গেছে |
+| `system_tools.py` | ফ্রি ডিস্ক স্পেস দেখার ফাংশন (হেডার ও ডায়াগনস্টিক রিপোর্ট) |
 | `startup_manager.py` | স্টার্টআপ প্রোগ্রাম চালু/বন্ধ করার রিভার্সিবল লজিক (Startup Manager ট্যাবে) |
 | `history_log.py` | ক্লিনআপের ইতিহাস লগ রাখা (এখনো লেখা হয়, দেখার UI নেই) |
 | `i18n.py` | অ্যাপের সব দৃশ্যমান লেখা বাংলা ও ইংরেজিতে + `t()` হেল্পার |
@@ -145,6 +145,10 @@ python --version
 ---
 
 ## ১০. ভার্সন হিস্ট্রি
+
+**v1.7.2:** অ্যাপে আর ব্যবহার না হওয়া কোড (পুরনো System Tools, Windows Update সার্ভিস নিয়ন্ত্রণ, এরর লগ গোনা/মোছা) এবং `disable_windows_update.bat/.reg` সরানো হয়েছে। ফিচার আগের মতোই।
+
+**v1.7.1** — ক্লিন চলার সময় চলমান বার ও ফাইল গোনা।
 
 **v1.7.0** — ডিপ ক্লিন (ROADMAP-এর v1.7.0)। `cleaner_core.build_categories()`-এ তিনটা নতুন ক্যাটাগরি। `inet_cache`: `%LOCALAPPDATA%\Microsoft\Windows\INetCache`, safe, ডিফল্টে চালু। `system_wer`: `%PROGRAMDATA%\Microsoft\Windows\WER\ReportArchive` ও `ReportQueue` (চলমান রিপোর্টের `Temp` নয়), safe, ডিফল্টে চালু, `needs_admin=True`। `shader_cache` (নতুন `_shader_cache_paths()`): `%LOCALAPPDATA%\D3DSCache`, `NVIDIA\DXCache`/`GLCache`, `AMD\DxCache`/`GLCache` এবং `LocalLow\NVIDIA\PerDriverVersion\DXCache`/`GLCache` — সবসময় ক্যাশ ফোল্ডারটাই, কখনো তার মা-ফোল্ডার (`NVIDIA`/`AMD`) নয়, যাতে ড্রাইভারের সেটিংস ছোঁয়া না যায়। **নকশার সিদ্ধান্ত:** `shader_cache` ইচ্ছাকৃতভাবে `badge="caution"`, `default_checked=False`। Quick Clean সব `safe` ক্যাটাগরি ধরে, তাই এটা "safe" হলে রোজ মুছে গেম প্রতিবার ধীরে লোড হতো (একাধিক সূত্রে এই খরচের কথা আছে)। টেস্ট নিশ্চিত করে কোনো `safe` ক্যাটাগরির পথ শেডার ফোল্ডারের সাথে মেলে না। i18n-এ তিনটারই দুই ভাষার লেখা। ইচ্ছাকৃতভাবে বাদ: Office/Teams ক্যাশ (পথ অনিশ্চিত, ব্যবহারও অজানা), `%LOCALAPPDATA%\CrashDumps` (ডিবাগে লাগতে পারে), Brave/Opera/Vivaldi। ৯টা নতুন টেস্ট (মোট ২৭৯টা)। যাচাই: পুরো স্যুট (exit 0, `Ran 279 tests`, `OK`), Ruff পরিষ্কার, আর ৪টা ইচ্ছাকৃত বাগ ঢুকিয়ে দেখা গেছে টেস্টগুলো ধরে ফেলে।
 

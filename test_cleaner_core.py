@@ -338,13 +338,6 @@ class TestDeleteDirContents(unittest.TestCase):
         self.assertFalse(core.empty_recycle_bin())
 
 
-class _FakeCompletedProcess:
-    def __init__(self, returncode, stdout="", stderr=""):
-        self.returncode = returncode
-        self.stdout = stdout
-        self.stderr = stderr
-
-
 class TestDeletionEngineRefusesProtectedFolders(unittest.TestCase):
     """The hard guarantee "root/critical folders are never emptied" used
     to be enforced only in system_tools (which the GUI doesn't use), so
@@ -405,11 +398,6 @@ class TestDeletionEngineRefusesProtectedFolders(unittest.TestCase):
             for path in cat["paths"]:
                 with self.subTest(category=cat["id"], path=path):
                     self.assertFalse(core.is_protected_root(path))
-
-    def test_system_tools_still_exposes_the_same_helpers(self):
-        import system_tools
-        self.assertIs(system_tools.is_protected_root, core.is_protected_root)
-        self.assertIs(system_tools.is_drive_root, core.is_drive_root)
 
 
 class TestReadOnlyFilesAreDeleted(unittest.TestCase):
@@ -503,64 +491,6 @@ class TestReadOnlyFilesAreDeleted(unittest.TestCase):
         self.assertFalse(os.stat(stuck).st_mode & stat.S_IWRITE, "read-only bit must be put back")
 
 
-class TestWindowsUpdateServiceControl(unittest.TestCase):
-    """stop_windows_update_service() now returns a string token instead of
-    a bool so callers can distinguish three outcomes:
-      "stopped"         — we stopped it (should restart after cleanup)
-      "already_stopped" — was already down (safe to proceed, no restart)
-      "failed"          — still running (caller must skip this category)
-    """
-
-    def test_stop_returns_failed_on_access_denied(self):
-        fake_result = _FakeCompletedProcess(2, stderr="System error 5 has occurred. Access is denied.")
-        with unittest.mock.patch("cleaner_core.is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.subprocess.run", return_value=fake_result):
-            self.assertEqual(core.stop_windows_update_service(), "failed")
-
-    def test_stop_returns_already_stopped_when_service_not_running(self):
-        # "net stop" exits nonzero but prints "has not been started" when
-        # the service is already down — this is safe, not a real failure.
-        fake_result = _FakeCompletedProcess(2, stderr="The service has not been started.")
-        with unittest.mock.patch("cleaner_core.is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.subprocess.run", return_value=fake_result):
-            self.assertEqual(core.stop_windows_update_service(), "already_stopped")
-
-    def test_stop_logs_reason_on_real_failure(self):
-        fake_result = _FakeCompletedProcess(2, stderr="Access is denied.")
-        messages = []
-        with unittest.mock.patch("cleaner_core.is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.subprocess.run", return_value=fake_result):
-            core.stop_windows_update_service(log=messages.append)
-        self.assertTrue(any("Access is denied" in m for m in messages))
-
-    def test_stop_does_not_log_when_already_stopped(self):
-        # "already stopped" is not an error — nothing should be logged.
-        fake_result = _FakeCompletedProcess(2, stderr="The service has not been started.")
-        messages = []
-        with unittest.mock.patch("cleaner_core.is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.subprocess.run", return_value=fake_result):
-            core.stop_windows_update_service(log=messages.append)
-        self.assertEqual(messages, [])
-
-    def test_stop_returns_stopped_on_success(self):
-        fake_result = _FakeCompletedProcess(0)
-        with unittest.mock.patch("cleaner_core.is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.subprocess.run", return_value=fake_result):
-            self.assertEqual(core.stop_windows_update_service(), "stopped")
-
-    def test_start_returns_false_on_nonzero_returncode(self):
-        fake_result = _FakeCompletedProcess(2, stderr="The service has not been started.")
-        with unittest.mock.patch("cleaner_core.is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.subprocess.run", return_value=fake_result):
-            self.assertFalse(core.start_windows_update_service())
-
-    def test_start_returns_true_on_success(self):
-        fake_result = _FakeCompletedProcess(0)
-        with unittest.mock.patch("cleaner_core.is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.subprocess.run", return_value=fake_result):
-            self.assertTrue(core.start_windows_update_service())
-
-
 class TestBuildCategories(unittest.TestCase):
     def test_returns_list_with_required_keys(self):
         cats = core.build_categories()
@@ -600,10 +530,7 @@ class TestBuildCategories(unittest.TestCase):
             self.assertTrue(cats[cat_id]["default_checked"])
 
     def test_windows_update_categories_are_not_present(self):
-        # These were removed once Windows Update was permanently disabled
-        # at the OS level (see disable_windows_update.reg/.bat) — keeping
-        # them meant every run tried to stop an already-Disabled service
-        # and logged a confusing failure message for no benefit.
+        # Windows Update caches are intentionally never offered.
         ids = {c["id"] for c in core.build_categories()}
         self.assertNotIn("windows_update_cache", ids)
         self.assertNotIn("delivery_optimization", ids)

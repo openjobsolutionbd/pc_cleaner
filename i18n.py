@@ -164,10 +164,6 @@ STRINGS = {
         "en": "Could not empty Recycle Bin.",
         "bn": "Recycle Bin খালি করা যায়নি।",
     },
-    "junk.log.service_fail": {
-        "en": "Skipped {name} — could not stop Windows Update service.",
-        "bn": "{name} বাদ গেছে — Windows Update সার্ভিস বন্ধ করা যায়নি।",
-    },
     "junk.log.protected": {
         "en": "Skipped {name} — its folder is protected (check your Windows settings).",
         "bn": "{name} বাদ গেছে — এর ফোল্ডার সুরক্ষিত (আপনার Windows সেটিং দেখুন)।",
