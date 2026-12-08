@@ -112,6 +112,7 @@ STRINGS = {
         "bn": "নিরাপদ জাঙ্ক ফাইল (Temp, ক্যাশ, Recycle Bin ইত্যাদি) পরিষ্কার করবেন?\n\nডকুমেন্ট, ছবি ও প্রোগ্রাম ছোঁয়া হবে না।",
     },
     "quick.cleaning": {"en": "Cleaning…", "bn": "পরিষ্কার হচ্ছে…"},
+    "quick.live": {"en": "{n} files removed", "bn": "{n}টা ফাইল মোছা হয়েছে"},
     "quick.done": {"en": "{freed} of space freed.", "bn": "{freed} জায়গা খালি হয়েছে।"},
     "quick.skipped_admin": {
         "en": "\n\n{n} skipped without Administrator rights (these can be cleaned from the Junk Cleanup tab in Administrator mode).",

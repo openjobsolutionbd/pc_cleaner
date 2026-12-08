@@ -15,6 +15,7 @@ Run headless (used by a Task-Scheduler entry, if one exists): python pc_cleaner.
 import os
 import sys
 import threading
+import time
 import queue
 import traceback
 import tkinter as tk
@@ -32,7 +33,7 @@ import i18n
 import settings
 
 
-__version__ = "1.7.0"
+__version__ = "1.7.1"
 
 
 # ----------------------------------------------------------------------
@@ -212,6 +213,36 @@ def build_full_categories():
     return cats
 
 
+class FileFeed:
+    """Collects file names in a worker thread and sends them to the screen
+    in batches, so thousands of files don't freeze the window. Names are
+    only shown, never saved."""
+
+    def __init__(self, send):
+        self.send, self.lines, self.last = send, [], time.monotonic()
+
+    def add(self, line):
+        self.lines.append(line)
+        if len(self.lines) >= 200 or time.monotonic() - self.last > 0.2:
+            self.flush()
+
+    def flush(self):
+        if self.lines:
+            self.send("\n".join(self.lines))
+            self.lines = []
+        self.last = time.monotonic()
+
+    def clean(self, path, file_filter, log=None):
+        summary = cleaner_core.delete_dir_contents(
+            path, log, file_filter=file_filter,
+            on_file=lambda f: self.add("  ✓ " + os.path.relpath(f, path)),
+        )
+        for f in summary["skipped"]:
+            self.add("  ⚠ " + os.path.relpath(f, path))
+        self.flush()
+        return summary
+
+
 class LogBox:
     """A small read-only scrolling text area for status messages."""
 
@@ -243,6 +274,7 @@ class LogBox:
         try:
             self.text.configure(state="normal")
             self.text.insert("end", str(msg) + "\n")
+            self.text.delete("1.0", "end-5000l")   # keep the last 5000 lines
             self.text.see("end")
             self.text.configure(state="disabled")
         except tk.TclError:
@@ -538,6 +570,15 @@ class CleanerApp:
         self.diag_status_label = ttk.Label(wrapper, text="", style="Muted.TLabel", wraplength=560, justify="left")
         self.diag_status_label.pack(anchor="w")
 
+        # Live progress, shown once cleaning starts.
+        self.quick_live = ttk.Frame(wrapper)
+        self.quick_bar = ttk.Progressbar(self.quick_live, mode="determinate")
+        self.quick_bar.pack(fill="x")
+        self.quick_count_label = ttk.Label(self.quick_live, text="", style="Total.TLabel")
+        self.quick_count_label.pack(anchor="w", pady=(4, 0))
+        self.quick_file_label = ttk.Label(self.quick_live, text="", style="Muted.TLabel")
+        self.quick_file_label.pack(anchor="w")
+
         self._refresh_quick_last_cleaned()
 
     def create_diagnostic_report(self):
@@ -580,6 +621,8 @@ class CleanerApp:
         if not messagebox.askyesno(i18n.t("common.confirm"), i18n.t("quick.confirm")):
             return
         self.quick_clean_btn.config(state="disabled")
+        self.quick_live.pack(fill="x", pady=(6, 0), after=self.quick_status_label)
+        self._show_quick_progress(0, 0, "")
         self.quick_status_label.config(text=i18n.t("quick.cleaning"), fg=Theme.TEXT_MUTED)
         threading.Thread(target=self._run_safely, args=(self._quick_clean_worker,), daemon=True).start()
 
@@ -595,11 +638,22 @@ class CleanerApp:
         cleaned_ids = []
         skipped_admin = []
         refused = []   # categories whose every folder was refused as protected
+        count, last, percent = 0, 0.0, 0.0
 
-        for cat in safe_categories:
+        def tick(path):
+            nonlocal count, last
+            count += 1
+            if time.monotonic() - last > 0.05:   # don't flood the window
+                last = time.monotonic()
+                self._ui(self._show_quick_progress, percent, count, os.path.basename(path))
+
+        for index, cat in enumerate(safe_categories):
+            percent = 100 * index / len(safe_categories)
             if cat.get("needs_admin") and not cleaner_core.is_admin():
                 skipped_admin.append(cat["name"])
                 continue
+
+            self._ui(self._show_quick_progress, percent, count, i18n.cat_name(cat))
 
             if cat.get("special") == "recycle_bin":
                 freed = cleaner_core.get_recycle_bin_size()
@@ -612,7 +666,7 @@ class CleanerApp:
             refused_count = 0
             file_filter = cat.get("file_filter")
             for p in cat["paths"]:
-                summary = cleaner_core.delete_dir_contents(p, log=None, file_filter=file_filter)
+                summary = cleaner_core.delete_dir_contents(p, log=None, file_filter=file_filter, on_file=tick)
                 cat_freed += summary["deleted_bytes"]
                 if summary.get("refused"):
                     refused_count += 1
@@ -622,8 +676,14 @@ class CleanerApp:
             total_freed += cat_freed
             cleaned_ids.append(cat["id"])
 
+        self._ui(self._show_quick_progress, 100, count, "")
         self._ui(self._quick_clean_done, total_freed, cleaned_ids, skipped_admin, refused)
 
+
+    def _show_quick_progress(self, percent, count, name):
+        self.quick_bar["value"] = percent
+        self.quick_count_label.config(text=i18n.t("quick.live", n=count))
+        self.quick_file_label.config(text=name[:70])
 
     def _quick_clean_done(self, total_freed, cleaned_ids, skipped_admin, refused=()):
         self.quick_clean_btn.config(state="normal")
@@ -794,6 +854,7 @@ class CleanerApp:
         total_freed = 0
         cleaned_ids = []
         log = lambda m: self._ui(self.junk_log.log, m)
+        feed = FileFeed(log)
 
         for cat in selected:
             if cat.get("needs_admin") and not cleaner_core.is_admin():
@@ -823,11 +884,12 @@ class CleanerApp:
                     log(i18n.t("junk.log.service_fail", name=i18n.cat_name(cat)))
                     continue
 
+            log("▶ " + i18n.cat_name(cat))
             cat_freed = 0
             refused_count = 0
             file_filter = cat.get("file_filter")
             for p in cat["paths"]:
-                summary = cleaner_core.delete_dir_contents(p, log, file_filter=file_filter)
+                summary = feed.clean(p, file_filter, log)
                 cat_freed += summary["deleted_bytes"]
                 if summary.get("refused"):
                     refused_count += 1

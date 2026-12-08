@@ -1087,5 +1087,18 @@ class TestSystemCaches(_FakeLocalAppData):
             self.assertEqual(cats[cat_id]["paths"], [], cat_id)
 
 
+class TestOnFileCallback(unittest.TestCase):
+    def test_reports_every_deleted_file_including_nested(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "sub"))
+            files = [os.path.join(tmp, "a.txt"), os.path.join(tmp, "sub", "b.txt")]
+            for f in files:
+                with open(f, "w") as h:
+                    h.write("x")
+            seen = []
+            core.delete_dir_contents(tmp, on_file=seen.append)
+            self.assertEqual(sorted(seen), sorted(files))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -238,7 +238,7 @@ def _remove_file(path: str) -> None:
         raise
 
 
-def _remove_tree_best_effort(path: str, summary: dict) -> bool:
+def _remove_tree_best_effort(path: str, summary: dict, on_file=None) -> bool:
     """Delete `path` and everything inside it, one entry at a time, and
     NEVER stop at a file that can't be removed.
 
@@ -278,7 +278,7 @@ def _remove_tree_best_effort(path: str, summary: dict) -> bool:
             continue
 
         if is_dir:
-            if not _remove_tree_best_effort(full, summary):
+            if not _remove_tree_best_effort(full, summary, on_file):
                 all_gone = False
             continue
 
@@ -294,6 +294,8 @@ def _remove_tree_best_effort(path: str, summary: dict) -> bool:
             all_gone = False
             continue
         summary["deleted_bytes"] += size
+        if on_file:
+            on_file(full)
 
     if not all_gone:
         return False
@@ -305,7 +307,7 @@ def _remove_tree_best_effort(path: str, summary: dict) -> bool:
     return True
 
 
-def delete_dir_contents(path: str, log=None, file_filter=None) -> dict:
+def delete_dir_contents(path: str, log=None, file_filter=None, on_file=None) -> dict:
     """Delete everything INSIDE `path`, but keep `path` itself.
 
     This is the safety-critical function: it must never delete the
@@ -382,7 +384,7 @@ def delete_dir_contents(path: str, log=None, file_filter=None) -> dict:
                 # that match it, so skip subdirectories entirely.
                 if file_filter is not None:
                     continue
-                if _remove_tree_best_effort(full, summary):
+                if _remove_tree_best_effort(full, summary, on_file):
                     summary["deleted_dirs"] += 1
             else:
                 # Apply the per-filename filter if one was provided.
@@ -395,6 +397,8 @@ def delete_dir_contents(path: str, log=None, file_filter=None) -> dict:
                 _remove_file(full)
                 summary["deleted_bytes"] += size_before
                 summary["deleted_files"] += 1
+                if on_file:
+                    on_file(full)
         except OSError:
             # File is in use / permission denied — normal and expected for
             # some temp files. Skip it, don't stop the whole cleanup.
