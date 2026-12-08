@@ -113,6 +113,7 @@ def apply_theme(root):
     style.map("TCheckbutton", background=[("active", Theme.BG)])
 
     style.configure("TSeparator", background=Theme.BORDER)
+    style.configure("Horizontal.TProgressbar", background=Theme.PRIMARY, troughcolor=Theme.PRIMARY_SOFT)
 
     # Tabs styled as a flat segmented control: unselected tabs sit flush
     # with the page background so only the active one reads as "raised"
@@ -376,6 +377,10 @@ class CleanerApp:
             fn(*args, **kwargs)
         except Exception as exc:
             worker_name = getattr(fn, "__name__", str(fn))
+            if worker_name == "_quick_clean_worker":
+                # Don't leave the bar moving and the button locked.
+                self._ui(self.quick_bar.stop)
+                self._ui(lambda: self.quick_clean_btn.config(state="normal"))
             try:
                 error_log.record(worker_name, exc)
             except Exception:
@@ -515,14 +520,14 @@ class CleanerApp:
         wrapper.pack(fill="both", expand=True, padx=14, pady=14)
 
         card = tk.Frame(wrapper, bg=Theme.SURFACE, highlightbackground=Theme.SHADOW, highlightthickness=1)
-        card.pack(fill="x", pady=(20, 12))
+        card.pack(fill="x", pady=(0, 6))
         tk.Frame(card, bg=Theme.PRIMARY, height=4).pack(fill="x")
 
         inner = tk.Frame(card, bg=Theme.SURFACE)
-        inner.pack(fill="x", padx=32, pady=28)
+        inner.pack(fill="x", padx=32, pady=10)
 
         icon_circle = tk.Frame(inner, bg=Theme.PRIMARY_SOFT, width=44, height=44)
-        icon_circle.pack(anchor="w", pady=(0, 12))
+        icon_circle.pack(anchor="w", pady=(0, 4))
         icon_circle.pack_propagate(False)
         tk.Label(icon_circle, text="\U0001F9F9", bg=Theme.PRIMARY_SOFT, font=(Theme.FONT_FAMILY, 18)).pack(expand=True)
 
@@ -535,7 +540,7 @@ class CleanerApp:
             text=i18n.t("quick.desc"),
             bg=Theme.SURFACE, fg=Theme.TEXT_MUTED, font=Theme.FONT_BASE,
             justify="left", wraplength=560,
-        ).pack(anchor="w", pady=(6, 20))
+        ).pack(anchor="w", pady=(4, 8))
 
         self.quick_clean_btn = ttk.Button(
             inner, text=i18n.t("quick.button"), style="Accent.TButton", command=self.quick_clean,
@@ -545,7 +550,7 @@ class CleanerApp:
         self.quick_last_cleaned_label = tk.Label(
             inner, text="", bg=Theme.SURFACE, fg=Theme.TEXT_MUTED, font=Theme.FONT_MUTED,
         )
-        self.quick_last_cleaned_label.pack(anchor="w", pady=(14, 0))
+        self.quick_last_cleaned_label.pack(anchor="w", pady=(6, 0))
 
         self.quick_status_label = tk.Label(
             wrapper, text="", bg=Theme.BG, fg=Theme.SUCCESS,
@@ -554,7 +559,7 @@ class CleanerApp:
         self.quick_status_label.pack(anchor="w", pady=(4, 0))
 
         # ── Diagnostic report (local text file the user can email) ───────
-        ttk.Separator(wrapper).pack(fill="x", pady=(14, 8))
+        ttk.Separator(wrapper).pack(fill="x", pady=(6, 4))
         ttk.Label(wrapper, text=i18n.t("diag.title"), style="Section.TLabel").pack(anchor="w")
         ttk.Label(
             wrapper, text=i18n.t("diag.desc"), style="Muted.TLabel", wraplength=560, justify="left",
@@ -573,11 +578,11 @@ class CleanerApp:
         # Live progress, shown once cleaning starts.
         self.quick_live = ttk.Frame(wrapper)
         self.quick_bar = ttk.Progressbar(self.quick_live, mode="determinate")
-        self.quick_bar.pack(fill="x")
+        self.quick_bar.pack(side="top", fill="x", pady=(0, 4))
         self.quick_count_label = ttk.Label(self.quick_live, text="", style="Total.TLabel")
-        self.quick_count_label.pack(anchor="w", pady=(4, 0))
+        self.quick_count_label.pack(side="left")
         self.quick_file_label = ttk.Label(self.quick_live, text="", style="Muted.TLabel")
-        self.quick_file_label.pack(anchor="w")
+        self.quick_file_label.pack(side="left", padx=8)
 
         self._refresh_quick_last_cleaned()
 
@@ -681,7 +686,14 @@ class CleanerApp:
 
 
     def _show_quick_progress(self, percent, count, name):
-        self.quick_bar["value"] = percent
+        """percent below 100 means still working; 100 means finished."""
+        if percent < 100:
+            if str(self.quick_bar["mode"]) != "indeterminate":
+                self.quick_bar.config(mode="indeterminate")
+                self.quick_bar.start(15)
+        else:
+            self.quick_bar.stop()
+            self.quick_bar.config(mode="determinate", value=100)
         self.quick_count_label.config(text=i18n.t("quick.live", n=count))
         self.quick_file_label.config(text=name[:70])
 
