@@ -1,17 +1,17 @@
 """
-i18n.py
+translations.py
 -------
 All user-visible text in two languages (Bangla "bn" and English "en"),
 plus the tiny helper the GUI uses to look text up.
 
 How to use:
-    import i18n
-    i18n.t("quick.button")                      # text in the current language
-    i18n.t("quick.done", freed="1.2 GB")        # with {placeholders}
-    i18n.cat_name(cat) / i18n.cat_desc(cat)     # junk-category labels
+    import translations
+    translations.t("quick.button")                      # text in the current language
+    translations.t("quick.done", freed="1.2 GB")        # with {placeholders}
+    translations.cat_name(cat) / translations.cat_desc(cat)     # junk-category labels
 
 Rules that keep this safe:
-  * Every key must have BOTH languages (test_i18n.py enforces it, and
+  * Every key must have BOTH languages (test_translations.py enforces it, and
     that both versions use the same {placeholders}).
   * A missing key or language never crashes: it falls back to English,
     and finally to the key itself.

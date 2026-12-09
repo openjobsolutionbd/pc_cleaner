@@ -1,5 +1,5 @@
 """
-Automated tests for cleaner_core.py.
+Automated tests for junk_cleaner.py.
 
 These cover the two functions where a bug would be dangerous:
   - get_dir_size   (must not crash, must not touch anything)
@@ -7,7 +7,7 @@ These cover the two functions where a bug would be dangerous:
                           must skip locked/undeletable files instead of
                           crashing, must report accurate byte counts)
 
-Run with:  python -m unittest test_cleaner_core.py -v
+Run with:  python -m unittest test_junk_cleaner.py -v
 """
 
 import os
@@ -17,7 +17,7 @@ import tempfile
 import unittest
 import unittest.mock
 
-import cleaner_core as core
+import junk_cleaner as core
 
 
 class TestFormatSize(unittest.TestCase):
@@ -219,7 +219,7 @@ class TestDeleteDirContents(unittest.TestCase):
                 raise PermissionError("simulated: file in use")
             return real_remove(path, *a, **kw)
 
-        with unittest.mock.patch("cleaner_core.os.remove", side_effect=fake_remove):
+        with unittest.mock.patch("junk_cleaner.os.remove", side_effect=fake_remove):
             summary = core.delete_dir_contents(self.tmp)
 
         # The locked file must still be there (skipped, not force-deleted)
@@ -266,8 +266,8 @@ class TestDeleteDirContents(unittest.TestCase):
                 raise PermissionError("simulated: file in use")
             return real_unlink(path, *a, **kw)
 
-        with unittest.mock.patch("cleaner_core.os.remove", side_effect=fake_remove), \
-             unittest.mock.patch("cleaner_core.os.unlink", side_effect=fake_unlink):
+        with unittest.mock.patch("junk_cleaner.os.remove", side_effect=fake_remove), \
+             unittest.mock.patch("junk_cleaner.os.unlink", side_effect=fake_unlink):
             summary = core.delete_dir_contents(self.tmp)
 
         self.assertEqual(os.listdir(os.path.join(self.tmp, "Cache_Data")), ["f03.bin"])
@@ -340,7 +340,7 @@ class TestDeleteDirContents(unittest.TestCase):
 
 class TestDeletionEngineRefusesProtectedFolders(unittest.TestCase):
     """The hard guarantee "root/critical folders are never emptied" used
-    to be enforced only in system_tools (which the GUI doesn't use), so
+    to be enforced only in disk_space (which the GUI doesn't use), so
     e.g. a TEMP variable pointing at Documents let "Clean" delete the
     user's files. delete_dir_contents() now refuses such a path itself.
     """
@@ -374,7 +374,7 @@ class TestDeletionEngineRefusesProtectedFolders(unittest.TestCase):
         self.assertEqual(os.listdir(windows), ["precious.docx"])
 
     def test_drive_root_is_refused_before_anything_is_listed(self):
-        with unittest.mock.patch("cleaner_core.os.scandir", side_effect=AssertionError("must not list a drive root")):
+        with unittest.mock.patch("junk_cleaner.os.scandir", side_effect=AssertionError("must not list a drive root")):
             summary = core.delete_dir_contents("/")
         self.assertTrue(summary["refused"])
 
@@ -417,7 +417,7 @@ class TestReadOnlyFilesAreDeleted(unittest.TestCase):
                 raise PermissionError(13, "[WinError 5] Access is denied", path)
             return real_remove(path, *a, **kw)
 
-        self._patch = unittest.mock.patch("cleaner_core.os.remove", side_effect=windows_remove)
+        self._patch = unittest.mock.patch("junk_cleaner.os.remove", side_effect=windows_remove)
         self._patch.start()
 
     def tearDown(self):
@@ -605,14 +605,14 @@ class TestChromiumCachePaths(unittest.TestCase):
     def test_profile_folders_are_scanned_only_once_for_both_browsers(self):
         # Performance regression guard: building the chrome_cache and
         # edge_cache categories together used to call
-        # browser_core.get_browser_profiles() twice (once per browser),
+        # browser_cleaner.get_browser_profiles() twice (once per browser),
         # even though that single call already scans both browsers'
         # profile folders. build_categories() now fetches it once and
         # shares the result between both categories.
         self._make_profile(("Google", "Chrome"), "Default")
         self._make_profile(("Microsoft", "Edge"), "Default")
 
-        real_fn = core.browser_core.get_browser_profiles
+        real_fn = core.browser_cleaner.get_browser_profiles
         call_count = 0
 
         def counting_wrapper():
@@ -621,7 +621,7 @@ class TestChromiumCachePaths(unittest.TestCase):
             return real_fn()
 
         with unittest.mock.patch.object(
-            core.browser_core, "get_browser_profiles", side_effect=counting_wrapper
+            core.browser_cleaner, "get_browser_profiles", side_effect=counting_wrapper
         ):
             core.build_categories()
 
@@ -637,14 +637,14 @@ class TestIsAdmin(unittest.TestCase):
         fake_windll = unittest.mock.MagicMock()
         fake_windll.shell32.IsUserAnAdmin.return_value = 1
         with unittest.mock.patch.object(core, "is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.ctypes.windll", fake_windll, create=True):
+             unittest.mock.patch("junk_cleaner.ctypes.windll", fake_windll, create=True):
             self.assertTrue(core.is_admin())
 
     def test_a_raised_error_is_caught_not_propagated(self):
         fake_windll = unittest.mock.MagicMock()
         fake_windll.shell32.IsUserAnAdmin.side_effect = OSError("boom")
         with unittest.mock.patch.object(core, "is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.ctypes.windll", fake_windll, create=True):
+             unittest.mock.patch("junk_cleaner.ctypes.windll", fake_windll, create=True):
             self.assertFalse(core.is_admin())
 
 
@@ -659,14 +659,14 @@ class TestGetRecycleBinSize(unittest.TestCase):
         fake_windll = unittest.mock.MagicMock()
         fake_windll.shell32.SHQueryRecycleBinW.return_value = 1  # any non-zero HRESULT
         with unittest.mock.patch.object(core, "is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.ctypes.windll", fake_windll, create=True):
+             unittest.mock.patch("junk_cleaner.ctypes.windll", fake_windll, create=True):
             self.assertEqual(core.get_recycle_bin_size(), 0)
 
     def test_a_raised_error_is_caught_not_propagated(self):
         fake_windll = unittest.mock.MagicMock()
         fake_windll.shell32.SHQueryRecycleBinW.side_effect = OSError("boom")
         with unittest.mock.patch.object(core, "is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.ctypes.windll", fake_windll, create=True):
+             unittest.mock.patch("junk_cleaner.ctypes.windll", fake_windll, create=True):
             self.assertEqual(core.get_recycle_bin_size(), 0)
 
 
@@ -685,13 +685,13 @@ class TestEmptyRecycleBin(unittest.TestCase):
 
     def test_reports_success_when_bin_ends_up_empty(self):
         with unittest.mock.patch.object(core, "is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.ctypes.windll", create=True), \
+             unittest.mock.patch("junk_cleaner.ctypes.windll", create=True), \
              unittest.mock.patch.object(core, "get_recycle_bin_size", return_value=0):
             self.assertTrue(core.empty_recycle_bin())
 
     def test_reports_failure_when_bin_still_has_content_afterward(self):
         with unittest.mock.patch.object(core, "is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.ctypes.windll", create=True), \
+             unittest.mock.patch("junk_cleaner.ctypes.windll", create=True), \
              unittest.mock.patch.object(core, "get_recycle_bin_size", return_value=1024):
             self.assertFalse(core.empty_recycle_bin())
 
@@ -702,7 +702,7 @@ class TestEmptyRecycleBin(unittest.TestCase):
         fake_windll = unittest.mock.MagicMock()
         fake_windll.shell32.SHEmptyRecycleBinW.return_value = -2147418113  # E_UNEXPECTED
         with unittest.mock.patch.object(core, "is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.ctypes.windll", fake_windll, create=True), \
+             unittest.mock.patch("junk_cleaner.ctypes.windll", fake_windll, create=True), \
              unittest.mock.patch.object(core, "get_recycle_bin_size", return_value=0):
             self.assertTrue(core.empty_recycle_bin())
 
@@ -710,7 +710,7 @@ class TestEmptyRecycleBin(unittest.TestCase):
         fake_windll = unittest.mock.MagicMock()
         fake_windll.shell32.SHEmptyRecycleBinW.side_effect = OSError("boom")
         with unittest.mock.patch.object(core, "is_windows", return_value=True), \
-             unittest.mock.patch("cleaner_core.ctypes.windll", fake_windll, create=True):
+             unittest.mock.patch("junk_cleaner.ctypes.windll", fake_windll, create=True):
             self.assertFalse(core.empty_recycle_bin())
 
 

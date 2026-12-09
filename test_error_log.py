@@ -74,7 +74,7 @@ class TestErrorLog(unittest.TestCase):
 
 
     def test_concurrent_writes_do_not_lose_entries(self):
-        """Same guarantee as history_log.py: two errors logged from
+        """Same guarantee as cleanup_history.py: two errors logged from
         different threads/processes at close to the same instant must
         both survive, not silently overwrite each other. Uses a
         barrier to force the worst-case interleaving rather than

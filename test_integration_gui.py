@@ -23,8 +23,8 @@ import unittest.mock
 import tkinter as tk
 
 import pc_cleaner as wc
-import history_log
-import i18n
+import cleanup_history
+import translations
 
 
 def _wait_for_worker_threads(timeout=5):
@@ -56,12 +56,12 @@ def _release_tk_objects(test):
 
 def setUpModule():
     # The tests below check English wording; the app itself defaults to
-    # Bangla. (test_i18n.py and the language-switch tests cover Bangla.)
-    i18n.set_language("en")
+    # Bangla. (test_translations.py and the language-switch tests cover Bangla.)
+    translations.set_language("en")
 
 
 def tearDownModule():
-    i18n.set_language(i18n.DEFAULT_LANG)
+    translations.set_language(translations.DEFAULT_LANG)
 
 
 class TestCleanJunkWorkerIntegration(unittest.TestCase):
@@ -75,7 +75,7 @@ class TestCleanJunkWorkerIntegration(unittest.TestCase):
         # Point history logging at a throwaway file for this test
         self.tmp_dir = tempfile.mkdtemp()
         self.log_file = os.path.join(self.tmp_dir, "history.json")
-        history_log.default_log_path = lambda: self.log_file
+        cleanup_history.default_log_path = lambda: self.log_file
 
         # Give a fake, safe-to-delete category pointing at a temp folder
         self.fake_target = os.path.join(self.tmp_dir, "fake_temp")
@@ -112,7 +112,7 @@ class TestCleanJunkWorkerIntegration(unittest.TestCase):
 
         self.assertEqual(os.listdir(self.fake_target), [])
 
-        history = history_log.read_history(self.log_file)
+        history = cleanup_history.read_history(self.log_file)
         self.assertEqual(len(history), 1)
         self.assertEqual(history[0]["bytes_freed"], 999)
         self.assertIn("test_fake", history[0]["categories"])
@@ -172,7 +172,7 @@ class TestQuickCleanWorkerIntegration(unittest.TestCase):
 
         self.tmp_dir = tempfile.mkdtemp()
         self.log_file = os.path.join(self.tmp_dir, "history.json")
-        history_log.default_log_path = lambda: self.log_file
+        cleanup_history.default_log_path = lambda: self.log_file
 
         self.safe_target = os.path.join(self.tmp_dir, "safe_temp")
         self.caution_target = os.path.join(self.tmp_dir, "caution_temp")
@@ -213,7 +213,7 @@ class TestQuickCleanWorkerIntegration(unittest.TestCase):
         self.root.mainloop()
 
     def test_only_safe_badge_category_is_cleaned(self):
-        with unittest.mock.patch.object(wc.cleaner_core, "is_admin", return_value=True), \
+        with unittest.mock.patch.object(wc.junk_cleaner, "is_admin", return_value=True), \
              unittest.mock.patch.object(self.app, "scan_junk"):
             self.app._quick_clean_worker()
             self._pump()
@@ -236,18 +236,18 @@ class TestQuickCleanWorkerIntegration(unittest.TestCase):
             "paths": [protected], "needs_admin": False,
             "default_checked": True, "badge": "safe",
         }]
-        with unittest.mock.patch.object(wc.cleaner_core, "is_admin", return_value=True), \
+        with unittest.mock.patch.object(wc.junk_cleaner, "is_admin", return_value=True), \
              unittest.mock.patch.object(self.app, "scan_junk"):
             self.app._quick_clean_worker()
             self._pump()
 
         self.assertEqual(os.listdir(protected), ["precious.docx"])
         self.assertIn("skipped for safety", self.app.quick_status_label["text"])
-        history = history_log.read_history(self.log_file)
+        history = cleanup_history.read_history(self.log_file)
         self.assertNotIn("fake_protected", history[0]["categories"])
 
     def test_needs_admin_safe_category_skipped_when_not_admin(self):
-        with unittest.mock.patch.object(wc.cleaner_core, "is_admin", return_value=False), \
+        with unittest.mock.patch.object(wc.junk_cleaner, "is_admin", return_value=False), \
              unittest.mock.patch.object(self.app, "scan_junk"):
             self.app._quick_clean_worker()
             self._pump()
@@ -261,12 +261,12 @@ class TestQuickCleanWorkerIntegration(unittest.TestCase):
     def test_history_logged_with_quick_mode(self):
         # With is_admin=True, BOTH safe-badge categories qualify (the
         # ordinary one and the admin-required one), so both get cleaned.
-        with unittest.mock.patch.object(wc.cleaner_core, "is_admin", return_value=True), \
+        with unittest.mock.patch.object(wc.junk_cleaner, "is_admin", return_value=True), \
              unittest.mock.patch.object(self.app, "scan_junk"):
             self.app._quick_clean_worker()
             self._pump()
 
-        history = history_log.read_history(self.log_file)
+        history = cleanup_history.read_history(self.log_file)
         self.assertEqual(len(history), 1)
         self.assertEqual(history[0]["mode"], "quick")
         self.assertEqual(history[0]["bytes_freed"], 1000)
@@ -281,9 +281,9 @@ class TestQuickCleanWorkerIntegration(unittest.TestCase):
         # lines later — so the warning was set but never actually seen.
         # The freed-space total and the warning must both survive into
         # the one final message shown to the user.
-        with unittest.mock.patch.object(wc.cleaner_core, "is_admin", return_value=True), \
+        with unittest.mock.patch.object(wc.junk_cleaner, "is_admin", return_value=True), \
              unittest.mock.patch.object(self.app, "scan_junk"), \
-             unittest.mock.patch.object(wc.history_log, "log_cleanup", return_value=False):
+             unittest.mock.patch.object(wc.cleanup_history, "log_cleanup", return_value=False):
             self.app._quick_clean_worker()
             self._pump()
 
@@ -294,7 +294,7 @@ class TestQuickCleanWorkerIntegration(unittest.TestCase):
 
     def test_button_re_enabled_after_run(self):
         self.app.quick_clean_btn.config(state="disabled")
-        with unittest.mock.patch.object(wc.cleaner_core, "is_admin", return_value=True), \
+        with unittest.mock.patch.object(wc.junk_cleaner, "is_admin", return_value=True), \
              unittest.mock.patch.object(self.app, "scan_junk"):
             self.app._quick_clean_worker()
             self._pump()
@@ -378,7 +378,7 @@ class TestLanguageSwitch(unittest.TestCase):
         self.settings_path = os.path.join(self.tmp, "settings.json")
         self._p1 = unittest.mock.patch.object(wc.settings, "default_path", lambda: self.settings_path)
         self._p1.start()
-        i18n.set_language("en")
+        translations.set_language("en")
         self.app = wc.CleanerApp(self.root)
 
     def tearDown(self):
@@ -387,7 +387,7 @@ class TestLanguageSwitch(unittest.TestCase):
         self.root.destroy()
         _release_tk_objects(self)
         self._p1.stop()
-        i18n.set_language("en")
+        translations.set_language("en")
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _tab_titles(self):
@@ -413,17 +413,17 @@ class TestLanguageSwitch(unittest.TestCase):
 
     def test_switch_to_bangla_rebuilds_the_screen(self):
         self.app.toggle_language()
-        self.assertEqual(i18n.get_language(), "bn")
+        self.assertEqual(translations.get_language(), "bn")
         self.assertEqual(self._tab_titles(), [
-            i18n.t("tab.quick"), i18n.t("tab.junk"), i18n.t("tab.browser"), i18n.t("tab.startup"),
+            translations.t("tab.quick"), translations.t("tab.junk"), translations.t("tab.browser"), translations.t("tab.startup"),
         ])
-        self.assertEqual(self.app.quick_clean_btn["text"], i18n.t("quick.button"))
+        self.assertEqual(self.app.quick_clean_btn["text"], translations.t("quick.button"))
         self.assertNotEqual(self.app.quick_clean_btn["text"], "Clean Now")
 
     def test_switch_back_to_english(self):
         self.app.toggle_language()
         self.app.toggle_language()
-        self.assertEqual(i18n.get_language(), "en")
+        self.assertEqual(translations.get_language(), "en")
         self.assertEqual(self.app.quick_clean_btn["text"], "Clean Now")
         self.assertIn("Startup Manager", self._tab_titles())
 
@@ -444,13 +444,13 @@ class TestLanguageSwitch(unittest.TestCase):
         with unittest.mock.patch.object(wc.messagebox, "showinfo") as info:
             self.app.toggle_language()
         self.assertTrue(info.called)
-        self.assertEqual(i18n.get_language(), "en", "language must not change mid-job")
+        self.assertEqual(translations.get_language(), "en", "language must not change mid-job")
         self.app._active_jobs = 0
 
     def test_a_failing_settings_save_does_not_block_the_switch(self):
         with unittest.mock.patch.object(wc.settings, "set_language", side_effect=OSError("disk full")):
             self.app.toggle_language()
-        self.assertEqual(i18n.get_language(), "bn")
+        self.assertEqual(translations.get_language(), "bn")
 
     def test_job_counter_goes_up_during_a_job_and_back_down_after(self):
         seen = []
@@ -468,7 +468,7 @@ class TestLanguageSwitch(unittest.TestCase):
 
     def test_no_raw_translation_keys_are_ever_shown(self):
         for lang in ("en", "bn", "en"):
-            if i18n.get_language() != lang:
+            if translations.get_language() != lang:
                 self.app.toggle_language()
             with self.subTest(lang=lang):
                 shown = [t for t in self._all_visible_texts() if self._key_shape.match(t.strip())]
@@ -476,16 +476,16 @@ class TestLanguageSwitch(unittest.TestCase):
 
     def test_junk_category_labels_follow_the_language(self):
         user_temp = next(c for c in self.app.categories if c["id"] == "user_temp")
-        self.assertEqual(i18n.cat_name(user_temp), user_temp["name"])   # English == the data
+        self.assertEqual(translations.cat_name(user_temp), user_temp["name"])   # English == the data
         self.app.toggle_language()
-        self.assertNotEqual(i18n.cat_name(user_temp), user_temp["name"])
+        self.assertNotEqual(translations.cat_name(user_temp), user_temp["name"])
 
     def test_every_category_has_translated_text_matching_the_english_data(self):
-        i18n.set_language("en")
+        translations.set_language("en")
         for cat in wc.build_full_categories():
             with self.subTest(category=cat["id"]):
-                self.assertEqual(i18n.cat_name(cat), cat["name"])
-                self.assertEqual(i18n.cat_desc(cat), cat["desc"])
+                self.assertEqual(translations.cat_name(cat), cat["name"])
+                self.assertEqual(translations.cat_desc(cat), cat["desc"])
 
     def test_quick_clean_messages_are_shown_in_bangla_after_the_switch(self):
         self.app.toggle_language()
@@ -505,7 +505,7 @@ class TestDiagnosticReportButton(unittest.TestCase):
         except tk.TclError as e:
             self.skipTest(f"No display available to run the GUI: {e}")
         self.tmp = tempfile.mkdtemp()
-        self._p = unittest.mock.patch.object(wc.diagnostics, "default_folder", lambda: self.tmp)
+        self._p = unittest.mock.patch.object(wc.diagnostic_report, "default_folder", lambda: self.tmp)
         self._p.start()
         self.app = wc.CleanerApp(self.root)
 
@@ -541,10 +541,10 @@ class TestDiagnosticReportButton(unittest.TestCase):
             self.assertIn(f"App version: {wc.__version__}", f.read())
 
     def test_failure_is_reported_and_the_button_comes_back(self):
-        with unittest.mock.patch.object(wc.diagnostics, "generate", return_value=None):
+        with unittest.mock.patch.object(wc.diagnostic_report, "generate", return_value=None):
             self.app.create_diagnostic_report()
             self._pump(600)
-        self.assertIn(i18n.t("diag.failed"), self.app.diag_status_label["text"])
+        self.assertIn(translations.t("diag.failed"), self.app.diag_status_label["text"])
         self.assertEqual(str(self.app.diag_btn["state"]), "normal")
         self.assertEqual(str(self.app.diag_open_btn["state"]), "disabled")
 
@@ -605,7 +605,7 @@ class TestTabStructure(unittest.TestCase):
 
 class TestBuildFullCategories(unittest.TestCase):
     """build_full_categories() adds the Recycle Bin on top of the plain
-    cleaner_core categories, since it needs the Shell API rather than a
+    junk_cleaner categories, since it needs the Shell API rather than a
     folder path — make sure it still carries a valid badge like the rest.
     """
 

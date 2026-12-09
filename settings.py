@@ -14,7 +14,7 @@ import json
 import os
 import tempfile
 
-import i18n
+import translations
 
 
 def default_path() -> str:
@@ -57,11 +57,11 @@ def save_settings(data: dict, path: str = None) -> bool:
 
 def get_language(path: str = None) -> str:
     lang = load_settings(path).get("language")
-    return lang if lang in i18n.LANGS else i18n.DEFAULT_LANG
+    return lang if lang in translations.LANGS else translations.DEFAULT_LANG
 
 
 def set_language(lang: str, path: str = None) -> bool:
-    if lang not in i18n.LANGS:
+    if lang not in translations.LANGS:
         return False
     data = load_settings(path)
     data["language"] = lang

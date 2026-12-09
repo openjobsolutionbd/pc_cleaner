@@ -1,5 +1,7 @@
 # PC Cleaner — সেটআপ ও ব্যবহার নির্দেশিকা
 
+**ফাইলের নতুন নাম:** `cleaner_core.py` → `junk_cleaner.py`, `browser_core.py` → `browser_cleaner.py`, `system_tools.py` → `disk_space.py`, `history_log.py` → `cleanup_history.py`, `i18n.py` → `translations.py`, `diagnostics.py` → `diagnostic_report.py`, `Start_Here.bat` → `Start_PC_Cleaner.bat`, `PC_Cleaner_Documentation.md` → `DOCUMENTATION.md`। পুরনো ভার্সনের নোটে পুরনো নাম থাকতে পারে।
+
 **v1.7.2:** অ্যাপে আর ব্যবহার না হওয়া কোড (পুরনো System Tools, Windows Update সার্ভিস নিয়ন্ত্রণ, এরর লগ গোনা/মোছা) এবং `disable_windows_update.bat/.reg` সরানো হয়েছে। ফিচার আগের মতোই।
 
 **v1.7.1:** ক্লিন চলার সময় এখন দেখা যায় কাজ হচ্ছে — Quick Clean-এ চলমান বার, ফাইল গোনা ও এখনকার ফাইলের নাম; Junk Cleanup-এর লগে মোছা ফাইলের তালিকা।
@@ -119,7 +121,7 @@ python --version
 ## ফাইল লিস্ট
 
 - `pc_cleaner.py` — মূল অ্যাপ (GUI)
-- `cleaner_core.py`, `browser_core.py`, `system_tools.py`, `startup_manager.py`, `history_log.py`, `i18n.py` (সব লেখা বাংলা/ইংরেজিতে), `settings.py` (ভাষার পছন্দ), `diagnostics.py` (ডায়াগনস্টিক রিপোর্ট) — ভেতরের লজিক (আলাদা ফাইলে, যাতে টেস্ট করা যায়)
+- `junk_cleaner.py`, `browser_cleaner.py`, `disk_space.py`, `startup_manager.py`, `cleanup_history.py`, `translations.py` (সব লেখা বাংলা/ইংরেজিতে), `settings.py` (ভাষার পছন্দ), `diagnostic_report.py` (ডায়াগনস্টিক রিপোর্ট) — ভেতরের লজিক (আলাদা ফাইলে, যাতে টেস্ট করা যায়)
 - `test_*.py` — automated tests
 - `build_exe.bat` — .exe বানানোর স্ক্রিপ্ট
 - `run_tests.bat` — টেস্ট চালানোর স্ক্রিপ্ট

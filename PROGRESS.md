@@ -25,17 +25,17 @@ Windows-এর জন্য একটা Junk cleanup + সিস্টেম �
 | ফাইল | কাজ |
 |---|---|
 | `pc_cleaner.py` | মেইন GUI, Theme/styling, `__version__`। ৪টা ট্যাব: Quick Clean, Junk Cleanup, Browser & Network, Startup Manager |
-| `cleaner_core.py` | Junk file ক্লিনআপ লজিক |
-| `browser_core.py` | ব্রাউজার হিস্ট্রি/ক্যাশ ক্লিনআপ |
-| `system_tools.py` | ফ্রি ডিস্ক স্পেস দেখার ফাংশন (হেডার ও ডায়াগনস্টিক রিপোর্ট) |
+| `junk_cleaner.py` | Junk file ক্লিনআপ লজিক |
+| `browser_cleaner.py` | ব্রাউজার হিস্ট্রি/ক্যাশ ক্লিনআপ |
+| `disk_space.py` | ফ্রি ডিস্ক স্পেস দেখার ফাংশন (হেডার ও ডায়াগনস্টিক রিপোর্ট) |
 | `startup_manager.py` | Startup প্রোগ্রাম চালু/বন্ধ (registry backup key: `PCCleanerBackup`) — Startup Manager ট্যাবে |
-| `history_log.py` | ক্লিনআপ লগ (ডেটা ফোল্ডার: `%LOCALAPPDATA%\PCCleaner`) — এখনো প্রতিটা ক্লিনআপে লেখা হয়, শুধু দেখার UI নেই |
-| `i18n.py` | সব দৃশ্যমান লেখা বাংলা/ইংরেজিতে (`t()`, `cat_name()`, `cat_desc()`); ডিফল্ট ভাষা `DEFAULT_LANG` |
+| `cleanup_history.py` | ক্লিনআপ লগ (ডেটা ফোল্ডার: `%LOCALAPPDATA%\PCCleaner`) — এখনো প্রতিটা ক্লিনআপে লেখা হয়, শুধু দেখার UI নেই |
+| `translations.py` | সব দৃশ্যমান লেখা বাংলা/ইংরেজিতে (`t()`, `cat_name()`, `cat_desc()`); ডিফল্ট ভাষা `DEFAULT_LANG` |
 | `settings.py` | ভাষার পছন্দের স্থানীয় ফাইল (`%LOCALAPPDATA%\\PCCleaner\\settings.json`) |
-| `diagnostics.py` | ডায়াগনস্টিক রিপোর্ট তৈরি (`generate()`, `scrub()`); স্থানীয় ফাইল, নেটওয়ার্ক নেই |
+| `diagnostic_report.py` | ডায়াগনস্টিক রিপোর্ট তৈরি (`generate()`, `scrub()`); স্থানীয় ফাইল, নেটওয়ার্ক নেই |
 | `error_log.py` | এরর লগ (`error_log.json`) — এখনো প্রতিটা এররে লেখা হয়, শুধু দেখার UI নেই |
 | `test_*.py` | প্রতিটা মডিউলের ইউনিট/ইন্টিগ্রেশন টেস্ট (২৫১টা, GUI-সহ) |
-| `Start_Here.bat` / `build_exe.bat` / `run_tests.bat` | লঞ্চার / .exe বিল্ড (`PCCleaner.exe`, `--onedir`) / টেস্ট রানার |
+| `Start_PC_Cleaner.bat` / `build_exe.bat` / `run_tests.bat` | লঞ্চার / .exe বিল্ড (`PCCleaner.exe`, `--onedir`) / টেস্ট রানার |
 | `lint.bat` / `pyproject.toml` | ঐচ্ছিক dev-টুল: Ruff (lint) + mypy (type check) — অ্যাপে বান্ডেল হয় না, শুধু ডেভেলপমেন্টে ব্যবহার হয়
 
 ## যাচাইয়ের পদ্ধতি
@@ -50,12 +50,12 @@ Windows-এর জন্য একটা Junk cleanup + সিস্টেম �
 
 পাঁচটা হার্ড গ্যারান্টির প্রতিটার পেছনে নির্দিষ্ট কোড ও টেস্ট আছে। এগুলো ছোঁয়ার আগে সংশ্লিষ্ট টেস্ট পড়ুন।
 
-- **Password/Cookies কখনো ছোঁয়া হয় না:** `browser_core.py` শুধু `History` ফাইল খোলে (একটা অস্থায়ী কপিতে কাজ করে, তারপর বসায়); `Cookies`/`Login Data` কখনো খোলে না — `test_browser_core.py` ফাইলের বাইট পর্যন্ত মিলিয়ে দেখে। হিস্ট্রি মোছার পর মূল ফোল্ডারের পুরনো `-wal`/`-shm` ফাইলও মোছা হয় (নইলে SQLite সেগুলো replay করে মোছা হিস্ট্রি ফিরিয়ে আনত), `PRAGMA secure_delete=ON` + best-effort `VACUUM` দিয়ে মোছা URL ফাইলের ভেতরেও থাকে না।
-- **root/critical ফোল্ডার কখনো মোছা হয় না:** `is_protected_root()`/`is_drive_root()`-এর আসল সংজ্ঞা `cleaner_core.py`-তে। আসল মোছার ইঞ্জিন `delete_dir_contents()` শুরুতেই এমন পথ প্রত্যাখ্যান করে (`summary["refused"]`); Quick Clean/Junk Cleanup ব্যবহারকারীকে স্পষ্ট বার্তা দেয় ও ওই ক্যাটাগরিকে "cleaned" গণ্য করে না। `TEMP` RAM-ডিস্ক রুট হলে বাদ পড়ে + বার্তা; headless `--auto-clean`-এ নীরবে বাদ। **নতুন ক্যাটাগরি = নতুন মোছার পথ** — তাই Quick Clean-এ নতুন safe ক্যাটাগরি যোগ করার আগে গার্ডসহ আলাদা রিভিউ লাগে।
+- **Password/Cookies কখনো ছোঁয়া হয় না:** `browser_cleaner.py` শুধু `History` ফাইল খোলে (একটা অস্থায়ী কপিতে কাজ করে, তারপর বসায়); `Cookies`/`Login Data` কখনো খোলে না — `test_browser_cleaner.py` ফাইলের বাইট পর্যন্ত মিলিয়ে দেখে। হিস্ট্রি মোছার পর মূল ফোল্ডারের পুরনো `-wal`/`-shm` ফাইলও মোছা হয় (নইলে SQLite সেগুলো replay করে মোছা হিস্ট্রি ফিরিয়ে আনত), `PRAGMA secure_delete=ON` + best-effort `VACUUM` দিয়ে মোছা URL ফাইলের ভেতরেও থাকে না।
+- **root/critical ফোল্ডার কখনো মোছা হয় না:** `is_protected_root()`/`is_drive_root()`-এর আসল সংজ্ঞা `junk_cleaner.py`-তে। আসল মোছার ইঞ্জিন `delete_dir_contents()` শুরুতেই এমন পথ প্রত্যাখ্যান করে (`summary["refused"]`); Quick Clean/Junk Cleanup ব্যবহারকারীকে স্পষ্ট বার্তা দেয় ও ওই ক্যাটাগরিকে "cleaned" গণ্য করে না। `TEMP` RAM-ডিস্ক রুট হলে বাদ পড়ে + বার্তা; headless `--auto-clean`-এ নীরবে বাদ। **নতুন ক্যাটাগরি = নতুন মোছার পথ** — তাই Quick Clean-এ নতুন safe ক্যাটাগরি যোগ করার আগে গার্ডসহ আলাদা রিভিউ লাগে।
 - **মোছার আচরণ:** symlink/junction কখনো অনুসরণ বা মোছা হয় না; locked ফাইল স্কিপ হয় কিন্তু বাকি সব মোছা চলে (সাবফোল্ডারের ভেতরেও); read-only ফাইলে শুধু write-bit যোগ করে একবার আবার চেষ্টা হয়; `file_filter` থাকলে (Thumbnail Cache) স্ক্যানের সাইজও ফিল্টার মেনে গোনা হয়, যাতে স্ক্রিনের সংখ্যা আসল ক্লিনের সাথে মেলে। Recycle Bin খালি হয়েছে কিনা HRESULT দেখে নয়, কল-পরবর্তী সাইজ `== 0` দেখে যাচাই হয়।
 - **Startup Manager-এর disable সবসময় reversible:** রেজিস্ট্রি মান `Software\PCCleanerBackup\DisabledRun`-এ, শর্টকাট `Disabled (PCCleaner)` সাবফোল্ডারে সরে। গন্তব্যে **ভিন্ন** কিছু থাকলে কিছু না বদলে `False` + লগ (নীরব ওভাররাইট নেই); **হুবহু এক** থাকলে সরানো চলে। কপি সফল কিন্তু মুছতে ব্যর্থ হলে কপি rollback হয় — একই আইটেম দুবার দেখানো ঠেকাতে।
 - **অফলাইন:** `test_no_network_guarantee.py` প্রতিটা `.py` ফাইল `ast` দিয়ে পড়ে network লাইব্রেরি ইম্পোর্ট ধরে। (ROADMAP-এ ভবিষ্যতে এর রূপ বদলানোর পরিকল্পনা আছে — সেটা ইচ্ছাকৃতভাবে, মালিকের অনুমোদনে।)
-- **একসাথে লেখা:** `history_log.py` ও `error_log.py` `file_lock.py`-এর exclusive lock + `"a+"` মোডে read-modify-write করে, যাতে GUI আর আলাদা প্রসেস কাছাকাছি সময়ে লিখলেও কোনো এন্ট্রি হারায় না।
+- **একসাথে লেখা:** `cleanup_history.py` ও `error_log.py` `file_lock.py`-এর exclusive lock + `"a+"` মোডে read-modify-write করে, যাতে GUI আর আলাদা প্রসেস কাছাকাছি সময়ে লিখলেও কোনো এন্ট্রি হারায় না।
 
 ## Junk Cleanup ক্যাটাগরি ও নিরাপত্তা ব্যাজ
 
@@ -64,8 +64,8 @@ Windows-এর জন্য একটা Junk cleanup + সিস্টেম �
 - **safe + ডিফল্টে checked:** User Temp, Windows Temp, Chrome Cache, Chrome Beta Cache, Firefox Cache, Edge Cache, Thumbnail Cache, Windows Internet Cache, Error Reports, System Error Reports (Admin), Recycle Bin
 - **caution + ডিফল্টে unchecked:** Crash Dumps, Prefetch, Graphics Shader Cache (Quick Clean-এ কখনো আসে না — রোজ মুছলে গেম রোজ ধীরে লোড হতো; শুধু ক্যাশ ফোল্ডার, `NVIDIA`/`AMD` মা-ফোল্ডার কখনো না)
 - Windows Update Old Files ও Delivery Optimization সরানো হয়েছে।
-- Chrome/Edge Cache ক্যাটাগরির `"paths"` ডাইনামিক (`cleaner_core._chromium_cache_paths()`): সব প্রোফাইল (শুধু Default নয়) × Cache, Code Cache, GPUCache, DawnCache, Service Worker ফোল্ডার — UI-তে নতুন বাটন ছাড়াই।
-- Chrome Beta Cache: একই `_chromium_cache_paths()` (ব্রাউজারের নাম "Chrome Beta"; `browser_core` এখন `Google\Chrome Beta\User Data` চেনে)। Firefox Cache: `_firefox_cache_paths()` — শুধু *লোকাল* প্রোফাইলের `cache2`/`startupCache`/`thumbnails`; Roaming মূল প্রোফাইল কখনো না (বুকমার্ক/পাসওয়ার্ড/কুকি সেখানে); Microsoft Store সংস্করণ সমর্থিত; symlink/junction অনুসরণ নেই। মালিক শুধু Chrome, Chrome Beta ও Firefox ব্যবহার করেন।
+- Chrome/Edge Cache ক্যাটাগরির `"paths"` ডাইনামিক (`junk_cleaner._chromium_cache_paths()`): সব প্রোফাইল (শুধু Default নয়) × Cache, Code Cache, GPUCache, DawnCache, Service Worker ফোল্ডার — UI-তে নতুন বাটন ছাড়াই।
+- Chrome Beta Cache: একই `_chromium_cache_paths()` (ব্রাউজারের নাম "Chrome Beta"; `browser_cleaner` এখন `Google\Chrome Beta\User Data` চেনে)। Firefox Cache: `_firefox_cache_paths()` — শুধু *লোকাল* প্রোফাইলের `cache2`/`startupCache`/`thumbnails`; Roaming মূল প্রোফাইল কখনো না (বুকমার্ক/পাসওয়ার্ড/কুকি সেখানে); Microsoft Store সংস্করণ সমর্থিত; symlink/junction অনুসরণ নেই। মালিক শুধু Chrome, Chrome Beta ও Firefox ব্যবহার করেন।
 - Quick Clean-এর রান history-তে `mode: "quick"` হিসেবে লগ হয়। `_quick_clean_done`-এ history-সেভ ব্যর্থতার সতর্কতা ও "কত খালি হলো" বার্তা একসাথে দেখানো হয় (একবার একটা অন্যটাকে ঢেকে দিচ্ছিল — টেস্ট আছে)।
 
 ## স্থায়ী ডিজাইন-শিক্ষা (বারবার কাজে লাগে)
@@ -81,8 +81,8 @@ Windows-এর জন্য একটা Junk cleanup + সিস্টেম �
 
 ## ডায়াগনস্টিক রিপোর্ট ও ভাষা (v1.6.x)
 
-- **রিপোর্ট ব্যবহার (Claude-এর জন্য):** মালিক রিপোর্ট ফাইল পাঠালে আগে "Junk categories" সারণির স্ক্যান-সময় (কোনটা ধীর), তারপর "Startup programs" (ভারী স্টার্টআপ), "System" (RAM কম/ডিস্ক প্রায় ভরা), "Recent errors" দেখুন। ইউজারনেম/হোম ফোল্ডার/কম্পিউটারের নাম মুছে ফেলা হয় (`diagnostics.scrub()`), আর ত্রুটির বার্তা ও ট্রেসব্যাকের ত্রুটি-লাইন থেকে সব ফাইল-পথ `<path>` করা হয় (`_redact_paths()`, v1.6.2) — তাই ব্যবহারকারীর ফাইলের নাম রিপোর্টে যায় না, কিন্তু ত্রুটির ধরন/কোড ও অ্যাপের সোর্স ফাইলের নাম থাকে। নেটওয়ার্কে কিছু যায় না। প্রতিটা সেকশন আলাদা `try` — একটা ব্যর্থ হলে বাকিগুলো ঠিক। সীমা: RAM/আপটাইম Windows `ctypes` দিয়ে (Linux-এ যাচাই হয়নি); SSD/HDD ধরন নেই।
-- **ভাষা:** `i18n.py` (`t()`, `cat_name()`, `cat_desc()`), `settings.py` (পছন্দ-ফাইল), হেডারে বাটন যা পুরো স্ক্রিন আবার বানায়; চলমান কাজ থাকলে (`_active_jobs`) বদল আটকে যায়। **ডিফল্ট ভাষা English** (`i18n.DEFAULT_LANG`)।
+- **রিপোর্ট ব্যবহার (Claude-এর জন্য):** মালিক রিপোর্ট ফাইল পাঠালে আগে "Junk categories" সারণির স্ক্যান-সময় (কোনটা ধীর), তারপর "Startup programs" (ভারী স্টার্টআপ), "System" (RAM কম/ডিস্ক প্রায় ভরা), "Recent errors" দেখুন। ইউজারনেম/হোম ফোল্ডার/কম্পিউটারের নাম মুছে ফেলা হয় (`diagnostic_report.scrub()`), আর ত্রুটির বার্তা ও ট্রেসব্যাকের ত্রুটি-লাইন থেকে সব ফাইল-পথ `<path>` করা হয় (`_redact_paths()`, v1.6.2) — তাই ব্যবহারকারীর ফাইলের নাম রিপোর্টে যায় না, কিন্তু ত্রুটির ধরন/কোড ও অ্যাপের সোর্স ফাইলের নাম থাকে। নেটওয়ার্কে কিছু যায় না। প্রতিটা সেকশন আলাদা `try` — একটা ব্যর্থ হলে বাকিগুলো ঠিক। সীমা: RAM/আপটাইম Windows `ctypes` দিয়ে (Linux-এ যাচাই হয়নি); SSD/HDD ধরন নেই।
+- **ভাষা:** `translations.py` (`t()`, `cat_name()`, `cat_desc()`), `settings.py` (পছন্দ-ফাইল), হেডারে বাটন যা পুরো স্ক্রিন আবার বানায়; চলমান কাজ থাকলে (`_active_jobs`) বদল আটকে যায়। **ডিফল্ট ভাষা English** (`translations.DEFAULT_LANG`)।
 
 ## খোলা ঝুঁকি ও বাকি কাজ
 

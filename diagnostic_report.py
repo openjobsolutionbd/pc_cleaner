@@ -1,5 +1,5 @@
 """
-diagnostics.py
+diagnostic_report.py
 --------------
 Builds a plain-text "diagnostic report" about this PC and the app, so a
 user can email it to the developer and the app can be fixed / made
@@ -27,12 +27,12 @@ import tempfile
 import time
 from datetime import datetime
 
-import browser_core
-import cleaner_core
+import browser_cleaner
+import junk_cleaner
 import error_log
-import history_log
+import cleanup_history
 import startup_manager
-import system_tools
+import disk_space
 
 REPORT_PREFIX = "diagnostics_"
 KEEP_REPORTS = 5
@@ -116,7 +116,7 @@ def _redact_traceback(tb: str) -> str:
 # ---------------------------------------------------------------------------
 def _memory_info():
     """(total_bytes, available_bytes) of physical RAM, or None."""
-    if not cleaner_core.is_windows():
+    if not junk_cleaner.is_windows():
         return None
     try:
         import ctypes
@@ -145,7 +145,7 @@ def _memory_info():
 
 def _uptime_seconds():
     """Seconds since Windows last booted, or None."""
-    if not cleaner_core.is_windows():
+    if not junk_cleaner.is_windows():
         return None
     try:
         import ctypes
@@ -179,23 +179,23 @@ def _system_lines() -> list:
     lines = [
         f"Windows: {platform.platform()}",
         f"Python: {platform.python_version()} ({'packaged .exe' if getattr(sys, 'frozen', False) else 'script'})",
-        f"Running as Administrator: {cleaner_core.is_admin()}",
+        f"Running as Administrator: {junk_cleaner.is_admin()}",
         f"CPU cores: {os.cpu_count()}",
     ]
     memory = _memory_info()
     if memory:
         total, available = memory
-        lines.append(f"RAM: {cleaner_core.format_size(total)} total, {cleaner_core.format_size(available)} free")
+        lines.append(f"RAM: {junk_cleaner.format_size(total)} total, {junk_cleaner.format_size(available)} free")
     uptime = _uptime_seconds()
     if uptime is not None:
         lines.append(f"Up for: {_format_duration(uptime)} since the last full restart")
     drive = os.environ.get("SYSTEMDRIVE", "C:") + "\\"
-    usage = system_tools.get_free_space(drive)
+    usage = disk_space.get_free_space(drive)
     if usage:
         total, used, free = usage
         lines.append(
-            f"System drive {drive}: {cleaner_core.format_size(total)} total, "
-            f"{cleaner_core.format_size(used)} used, {cleaner_core.format_size(free)} free"
+            f"System drive {drive}: {junk_cleaner.format_size(total)} total, "
+            f"{junk_cleaner.format_size(used)} used, {junk_cleaner.format_size(free)} free"
         )
     return lines
 
@@ -210,20 +210,20 @@ def _category_lines(categories) -> list:
         found = sum(1 for p in paths if p and os.path.isdir(p))
         note = ""
         if cat.get("special") == "recycle_bin":
-            size = cleaner_core.get_recycle_bin_size()
+            size = junk_cleaner.get_recycle_bin_size()
         else:
             file_filter = cat.get("file_filter")
-            size = sum(cleaner_core.get_dir_size(p, file_filter=file_filter) for p in paths)
-            if any(p and cleaner_core.is_protected_root(p) for p in paths):
+            size = sum(junk_cleaner.get_dir_size(p, file_filter=file_filter) for p in paths)
+            if any(p and junk_cleaner.is_protected_root(p) for p in paths):
                 note = "a folder here is protected and will be refused"
         elapsed = time.perf_counter() - t0
         grand_total += size
         lines.append(
             f"{cat.get('id')} | {cat.get('badge', '?')} | {bool(cat.get('needs_admin'))} | "
-            f"{found}/{len(paths)} | {cleaner_core.format_size(size)} | {elapsed:.2f}s | {note}".rstrip(" |")
+            f"{found}/{len(paths)} | {junk_cleaner.format_size(size)} | {elapsed:.2f}s | {note}".rstrip(" |")
         )
     lines.append(
-        f"TOTAL reclaimable: {cleaner_core.format_size(grand_total)}  (full scan took "
+        f"TOTAL reclaimable: {junk_cleaner.format_size(grand_total)}  (full scan took "
         f"{time.perf_counter() - started:.2f}s)"
     )
     return lines
@@ -240,17 +240,17 @@ def _startup_lines() -> list:
 
 
 def _browser_lines() -> list:
-    profiles = browser_core.get_browser_profiles()
+    profiles = browser_cleaner.get_browser_profiles()
     if not profiles:
         return ["No Chrome/Chrome Beta/Edge profiles found."]
     lines = [f"{len(profiles)} profile(s): " + ", ".join(sorted(profiles))]
     for browser in sorted({browser for browser, _path in profiles.values()}):
-        lines.append(f"{browser} running now: {browser_core.is_browser_running(browser)}")
+        lines.append(f"{browser} running now: {browser_cleaner.is_browser_running(browser)}")
     return lines
 
 
 def _history_lines() -> list:
-    entries = history_log.read_history()[-5:]
+    entries = cleanup_history.read_history()[-5:]
     if not entries:
         return ["No cleanups recorded yet."]
     lines = []
@@ -258,7 +258,7 @@ def _history_lines() -> list:
         cats = ", ".join(e.get("categories", [])) or "-"
         lines.append(
             f"{e.get('timestamp', '?')} | {e.get('mode', '?')} | "
-            f"{cleaner_core.format_size(e.get('bytes_freed', 0))} freed | {cats}"
+            f"{junk_cleaner.format_size(e.get('bytes_freed', 0))} freed | {cats}"
         )
     return lines
 

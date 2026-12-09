@@ -3,12 +3,12 @@ file_lock.py
 ------------
 Tiny shared helper for cross-platform, cross-process exclusive file
 locking. Used by any module in this project that does a read-modify-
-write on a shared JSON file (history_log.py, error_log.py) so that two
+write on a shared JSON file (cleanup_history.py, error_log.py) so that two
 processes writing around the same moment — e.g. the GUI and the
 separately-launched shutdown-clean process — can't silently overwrite
 each other's entry.
 
-This used to be duplicated inside history_log.py. Pulling it out into
+This used to be duplicated inside cleanup_history.py. Pulling it out into
 one place means the tricky part (cross-process locking) only has to be
 gotten right once, instead of two copies quietly drifting apart over
 time as one gets fixed and the other doesn't.

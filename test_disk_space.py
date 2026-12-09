@@ -3,8 +3,8 @@ import shutil
 import tempfile
 import unittest
 
-import cleaner_core as core
-import system_tools as st
+import junk_cleaner as core
+import disk_space as st
 
 
 class TestProtectedRootGuard(unittest.TestCase):

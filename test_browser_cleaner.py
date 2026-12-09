@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import unittest.mock
 
-import browser_core as bc
+import browser_cleaner as bc
 
 
 def _make_fake_history_db(path):

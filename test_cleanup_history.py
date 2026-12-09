@@ -4,7 +4,7 @@ import tempfile
 import threading
 import unittest
 
-import history_log as hl
+import cleanup_history as hl
 
 
 class TestHistoryLog(unittest.TestCase):

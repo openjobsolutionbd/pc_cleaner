@@ -1,5 +1,5 @@
 """
-history_log.py
+cleanup_history.py
 ---------------
 Keeps a small local record of past cleanup runs: date, which categories
 were cleaned, and how many bytes were freed. Stored as JSON so it's easy

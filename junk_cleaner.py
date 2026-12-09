@@ -1,5 +1,5 @@
 """
-cleaner_core.py
+junk_cleaner.py
 ----------------
 Platform-agnostic core logic for the PC Cleaner app:
 - calculating folder sizes
@@ -17,7 +17,7 @@ import stat
 import ctypes
 import ctypes.wintypes
 
-import browser_core
+import browser_cleaner
 
 
 # ---------------------------------------------------------------------------
@@ -511,7 +511,7 @@ def _chromium_cache_paths(profiles: dict, browser_name: str) -> list:
     delete_dir_contents, so it's fine to list them speculatively.
 
     Takes an already-fetched profiles dict (from
-    browser_core.get_browser_profiles()) rather than fetching it itself,
+    browser_cleaner.get_browser_profiles()) rather than fetching it itself,
     so building all the Chromium cache categories together only scans
     the profile folders on disk once, not once per browser.
     """
@@ -633,7 +633,7 @@ def build_categories():
     # categories below, instead of each one triggering its own full
     # profile-folder scan (get_browser_profiles() always looks at every
     # browser regardless of which one the caller actually wants).
-    browser_profiles = browser_core.get_browser_profiles() if localapp else {}
+    browser_profiles = browser_cleaner.get_browser_profiles() if localapp else {}
 
     categories = [
         {

@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-import i18n
+import translations
 import settings
 
 
@@ -20,7 +20,7 @@ class TestSettings(unittest.TestCase):
 
     def test_missing_file_means_defaults(self):
         self.assertEqual(settings.load_settings(self.path), {})
-        self.assertEqual(settings.get_language(self.path), i18n.DEFAULT_LANG)
+        self.assertEqual(settings.get_language(self.path), translations.DEFAULT_LANG)
 
     def test_save_and_load_round_trip_including_bangla_text(self):
         self.assertTrue(settings.save_settings({"language": "bn", "note": "বাংলা"}, self.path))
@@ -38,7 +38,7 @@ class TestSettings(unittest.TestCase):
 
     def test_saved_junk_language_falls_back_to_the_default(self):
         settings.save_settings({"language": "klingon"}, self.path)
-        self.assertEqual(settings.get_language(self.path), i18n.DEFAULT_LANG)
+        self.assertEqual(settings.get_language(self.path), translations.DEFAULT_LANG)
 
     def test_other_settings_survive_a_language_change(self):
         settings.save_settings({"keep": 1}, self.path)
@@ -50,7 +50,7 @@ class TestSettings(unittest.TestCase):
         with open(self.path, "w") as f:
             f.write("{not valid json")
         self.assertEqual(settings.load_settings(self.path), {})
-        self.assertEqual(settings.get_language(self.path), i18n.DEFAULT_LANG)
+        self.assertEqual(settings.get_language(self.path), translations.DEFAULT_LANG)
 
     def test_a_file_holding_a_list_is_treated_as_empty(self):
         os.makedirs(os.path.dirname(self.path))

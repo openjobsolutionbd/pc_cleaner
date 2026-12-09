@@ -1,5 +1,5 @@
 """
-browser_core.py
+browser_cleaner.py
 ----------------
 Browser-related cleanup: browsing history only (never cookies, never
 passwords, never login sessions). Also DNS cache flush, which is an

@@ -23,8 +23,8 @@ nothing broke.
 Storage
 -------
 %LOCALAPPDATA%\\PCCleaner\\error_log.json — same folder as history.json
-(see history_log.py), a capped JSON list of entries. Locked with
-file_lock.py the same way history_log.py locks its file, since the GUI
+(see cleanup_history.py), a capped JSON list of entries. Locked with
+file_lock.py the same way cleanup_history.py locks its file, since the GUI
 and the separately-launched shutdown-clean process can both write here
 around the same moment.
 """

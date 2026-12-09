@@ -91,7 +91,7 @@ python --version
 
 `PCCleaner.exe`-এ ডাবল-ক্লিক করুন। পুরোপুরি কাজ করার জন্য (Windows Temp, Update Cache, Prefetch, Startup registry ইত্যাদি) **Administrator হিসেবে চালাতে হবে** — ফাইলে right-click করে "Run as administrator" বেছে নিন। Admin ছাড়া চালালেও চলবে, শুধু কিছু ক্যাটাগরি স্কিপ হবে — অ্যাপ নিজেই সেটা জানিয়ে দেবে এবং একটা "Restart as Administrator" বাটনও দেখাবে।
 
-**অথবা:** `Start_Here.bat`-এ ডাবল-ক্লিক করলে সরাসরি Python দিয়ে চলবে, .exe বিল্ড করার দরকার নেই — তবে Python ইনস্টল থাকতে হবে।
+**অথবা:** `Start_PC_Cleaner.bat`-এ ডাবল-ক্লিক করলে সরাসরি Python দিয়ে চলবে, .exe বিল্ড করার দরকার নেই — তবে Python ইনস্টল থাকতে হবে।
 
 ---
 
@@ -100,17 +100,17 @@ python --version
 | ফাইল | কাজ |
 |---|---|
 | `pc_cleaner.py` | মূল অ্যাপ — GUI, থিম, ৪টা ট্যাব একসাথে জোড়া লাগায় |
-| `cleaner_core.py` | Junk file ক্লিনআপের মূল লজিক ও ক্যাটাগরি লিস্ট |
-| `browser_core.py` | ব্রাউজার হিস্ট্রি ও ক্যাশ ক্লিনআপ (Cookies কখনো ছোঁয় না) |
-| `system_tools.py` | ফ্রি ডিস্ক স্পেস দেখার ফাংশন (হেডার ও ডায়াগনস্টিক রিপোর্ট) |
+| `junk_cleaner.py` | Junk file ক্লিনআপের মূল লজিক ও ক্যাটাগরি লিস্ট |
+| `browser_cleaner.py` | ব্রাউজার হিস্ট্রি ও ক্যাশ ক্লিনআপ (Cookies কখনো ছোঁয় না) |
+| `disk_space.py` | ফ্রি ডিস্ক স্পেস দেখার ফাংশন (হেডার ও ডায়াগনস্টিক রিপোর্ট) |
 | `startup_manager.py` | স্টার্টআপ প্রোগ্রাম চালু/বন্ধ করার রিভার্সিবল লজিক (Startup Manager ট্যাবে) |
-| `history_log.py` | ক্লিনআপের ইতিহাস লগ রাখা (এখনো লেখা হয়, দেখার UI নেই) |
-| `i18n.py` | অ্যাপের সব দৃশ্যমান লেখা বাংলা ও ইংরেজিতে + `t()` হেল্পার |
+| `cleanup_history.py` | ক্লিনআপের ইতিহাস লগ রাখা (এখনো লেখা হয়, দেখার UI নেই) |
+| `translations.py` | অ্যাপের সব দৃশ্যমান লেখা বাংলা ও ইংরেজিতে + `t()` হেল্পার |
 | `settings.py` | স্থানীয় সেটিংস ফাইল (ভাষার পছন্দ), কখনো exception দেয় না |
-| `diagnostics.py` | স্থানীয় ডায়াগনস্টিক রিপোর্ট (গোপনীয় তথ্য মুছে, কিছু নিজে পাঠায় না) |
+| `diagnostic_report.py` | স্থানীয় ডায়াগনস্টিক রিপোর্ট (গোপনীয় তথ্য মুছে, কিছু নিজে পাঠায় না) |
 | `error_log.py` | এরর লগ রাখা (এখনো লেখা হয়, দেখার UI নেই) |
 | `test_*.py` | প্রতিটা মডিউলের জন্য স্বয়ংক্রিয় টেস্ট (২৭৯টা, GUI-সহ) |
-| `Start_Here.bat` | ডাবল-ক্লিক করে সরাসরি অ্যাপ চালানোর লঞ্চার |
+| `Start_PC_Cleaner.bat` | ডাবল-ক্লিক করে সরাসরি অ্যাপ চালানোর লঞ্চার |
 | `build_exe.bat` | Python সোর্স থেকে `PCCleaner.exe` বানানোর স্ক্রিপ্ট (`--onedir`) |
 | `run_tests.bat` | সব স্বয়ংক্রিয় টেস্ট চালানোর স্ক্রিপ্ট |
 | `lint.bat`, `pyproject.toml` | ঐচ্ছিক dev-টুল (Ruff + mypy) — অ্যাপে বান্ডেল হয় না |
@@ -145,6 +145,8 @@ python --version
 ---
 
 ## ১০. ভার্সন হিস্ট্রি
+
+**ফাইলের নতুন নাম:** `cleaner_core.py` → `junk_cleaner.py`, `browser_core.py` → `browser_cleaner.py`, `system_tools.py` → `disk_space.py`, `history_log.py` → `cleanup_history.py`, `i18n.py` → `translations.py`, `diagnostics.py` → `diagnostic_report.py`, `Start_Here.bat` → `Start_PC_Cleaner.bat`, `PC_Cleaner_Documentation.md` → `DOCUMENTATION.md`। পুরনো ভার্সনের নোটে পুরনো নাম থাকতে পারে।
 
 **v1.7.2:** অ্যাপে আর ব্যবহার না হওয়া কোড (পুরনো System Tools, Windows Update সার্ভিস নিয়ন্ত্রণ, এরর লগ গোনা/মোছা) এবং `disable_windows_update.bat/.reg` সরানো হয়েছে। ফিচার আগের মতোই।
 

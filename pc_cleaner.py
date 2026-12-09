@@ -22,14 +22,14 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from datetime import datetime
 
-import cleaner_core
-import browser_core
-import diagnostics
-import system_tools
+import junk_cleaner
+import browser_cleaner
+import diagnostic_report
+import disk_space
 import startup_manager
-import history_log
+import cleanup_history
 import error_log
-import i18n
+import translations
 import settings
 
 
@@ -200,7 +200,7 @@ def build_full_categories():
     """Junk categories plus the Recycle Bin, which isn't a plain folder
     (it needs the Shell API), so it's added as a special-cased entry.
     """
-    cats = cleaner_core.build_categories()
+    cats = junk_cleaner.build_categories()
     cats.append({
         "id": "recycle_bin",
         "name": "Recycle Bin",
@@ -234,7 +234,7 @@ class FileFeed:
         self.last = time.monotonic()
 
     def clean(self, path, file_filter, log=None):
-        summary = cleaner_core.delete_dir_contents(
+        summary = junk_cleaner.delete_dir_contents(
             path, log, file_filter=file_filter,
             on_file=lambda f: self.add("  ✓ " + os.path.relpath(f, path)),
         )
@@ -357,7 +357,7 @@ class CleanerApp:
             error_log.record("gui_callback", exc_value, tb_str)
         except Exception:
             pass
-        messagebox.showwarning(i18n.t("err.title"), i18n.t("err.gui_body"))
+        messagebox.showwarning(translations.t("err.title"), translations.t("err.gui_body"))
 
     def _run_safely(self, fn, *args, **kwargs):
         """Safety net part 2 of 2 — wraps every background-thread worker
@@ -385,7 +385,7 @@ class CleanerApp:
                 error_log.record(worker_name, exc)
             except Exception:
                 pass
-            self._ui(lambda: messagebox.showwarning(i18n.t("err.title"), i18n.t("err.worker_body")))
+            self._ui(lambda: messagebox.showwarning(translations.t("err.title"), translations.t("err.worker_body")))
         finally:
             with self._jobs_lock:
                 self._active_jobs -= 1
@@ -439,7 +439,7 @@ class CleanerApp:
         title_frame = tk.Frame(header, bg=Theme.BG)
         title_frame.pack(side="left")
         tk.Label(title_frame, text="PC Cleaner", bg=Theme.BG, fg=Theme.TEXT, font=(Theme.FONT_FAMILY, 15, "bold")).pack(anchor="w")
-        tk.Label(title_frame, text=i18n.t("app.tagline", version=__version__), bg=Theme.BG, fg=Theme.TEXT_MUTED, font=Theme.FONT_MUTED).pack(anchor="w")
+        tk.Label(title_frame, text=translations.t("app.tagline", version=__version__), bg=Theme.BG, fg=Theme.TEXT_MUTED, font=Theme.FONT_MUTED).pack(anchor="w")
 
         drive_pill = tk.Frame(header, bg=Theme.SUCCESS_SOFT)
         drive_pill.pack(side="right", anchor="e")
@@ -451,7 +451,7 @@ class CleanerApp:
         self._refresh_header_drive_label()
 
         # Bangla <-> English switch (shows the language you would switch TO).
-        ttk.Button(header, text=i18n.t("lang.switch"), command=self.toggle_language).pack(
+        ttk.Button(header, text=translations.t("lang.switch"), command=self.toggle_language).pack(
             side="right", padx=(0, 10)
         )
 
@@ -463,10 +463,10 @@ class CleanerApp:
         self.tab_browser = ttk.Frame(notebook)
         self.tab_startup = ttk.Frame(notebook)
 
-        notebook.add(self.tab_quick, text=i18n.t("tab.quick"))
-        notebook.add(self.tab_junk, text=i18n.t("tab.junk"))
-        notebook.add(self.tab_browser, text=i18n.t("tab.browser"))
-        notebook.add(self.tab_startup, text=i18n.t("tab.startup"))
+        notebook.add(self.tab_quick, text=translations.t("tab.quick"))
+        notebook.add(self.tab_junk, text=translations.t("tab.junk"))
+        notebook.add(self.tab_browser, text=translations.t("tab.browser"))
+        notebook.add(self.tab_startup, text=translations.t("tab.startup"))
         notebook.pack(fill="both", expand=True, padx=10, pady=(4, 10))
 
         self._build_quick_tab()
@@ -476,12 +476,12 @@ class CleanerApp:
 
     def _refresh_header_drive_label(self):
         system_drive = os.environ.get("SYSTEMDRIVE", "C:") + "\\"
-        usage = system_tools.get_free_space(system_drive)
+        usage = disk_space.get_free_space(system_drive)
         if usage:
             total, used, free = usage
-            self.header_drive_label.config(text=i18n.t(
+            self.header_drive_label.config(text=translations.t(
                 "header.drive", drive=system_drive,
-                free=cleaner_core.format_size(free), total=cleaner_core.format_size(total),
+                free=junk_cleaner.format_size(free), total=junk_cleaner.format_size(total),
             ))
 
     def toggle_language(self):
@@ -492,10 +492,10 @@ class CleanerApp:
         with self._jobs_lock:
             busy = self._active_jobs > 0
         if busy:
-            messagebox.showinfo("PC Cleaner", i18n.t("lang.busy"))
+            messagebox.showinfo("PC Cleaner", translations.t("lang.busy"))
             return
-        new_lang = i18n.other_language()
-        i18n.set_language(new_lang)
+        new_lang = translations.other_language()
+        translations.set_language(new_lang)
         try:
             settings.set_language(new_lang)
         except Exception:
@@ -532,18 +532,18 @@ class CleanerApp:
         tk.Label(icon_circle, text="\U0001F9F9", bg=Theme.PRIMARY_SOFT, font=(Theme.FONT_FAMILY, 18)).pack(expand=True)
 
         tk.Label(
-            inner, text=i18n.t("quick.title"), bg=Theme.SURFACE, fg=Theme.TEXT,
+            inner, text=translations.t("quick.title"), bg=Theme.SURFACE, fg=Theme.TEXT,
             font=(Theme.FONT_FAMILY, 17, "bold"),
         ).pack(anchor="w")
         tk.Label(
             inner,
-            text=i18n.t("quick.desc"),
+            text=translations.t("quick.desc"),
             bg=Theme.SURFACE, fg=Theme.TEXT_MUTED, font=Theme.FONT_BASE,
             justify="left", wraplength=560,
         ).pack(anchor="w", pady=(4, 8))
 
         self.quick_clean_btn = ttk.Button(
-            inner, text=i18n.t("quick.button"), style="Accent.TButton", command=self.quick_clean,
+            inner, text=translations.t("quick.button"), style="Accent.TButton", command=self.quick_clean,
         )
         self.quick_clean_btn.pack(anchor="w", ipadx=20, ipady=10)
 
@@ -560,16 +560,16 @@ class CleanerApp:
 
         # ── Diagnostic report (local text file the user can email) ───────
         ttk.Separator(wrapper).pack(fill="x", pady=(6, 4))
-        ttk.Label(wrapper, text=i18n.t("diag.title"), style="Section.TLabel").pack(anchor="w")
+        ttk.Label(wrapper, text=translations.t("diag.title"), style="Section.TLabel").pack(anchor="w")
         ttk.Label(
-            wrapper, text=i18n.t("diag.desc"), style="Muted.TLabel", wraplength=560, justify="left",
+            wrapper, text=translations.t("diag.desc"), style="Muted.TLabel", wraplength=560, justify="left",
         ).pack(anchor="w")
         diag_row = ttk.Frame(wrapper)
         diag_row.pack(anchor="w", pady=6)
-        self.diag_btn = ttk.Button(diag_row, text=i18n.t("diag.button"), command=self.create_diagnostic_report)
+        self.diag_btn = ttk.Button(diag_row, text=translations.t("diag.button"), command=self.create_diagnostic_report)
         self.diag_btn.pack(side="left")
         self.diag_open_btn = ttk.Button(
-            diag_row, text=i18n.t("diag.open"), command=self.open_report_folder, state="disabled",
+            diag_row, text=translations.t("diag.open"), command=self.open_report_folder, state="disabled",
         )
         self.diag_open_btn.pack(side="left", padx=6)
         self.diag_status_label = ttk.Label(wrapper, text="", style="Muted.TLabel", wraplength=560, justify="left")
@@ -588,24 +588,24 @@ class CleanerApp:
 
     def create_diagnostic_report(self):
         self.diag_btn.config(state="disabled")
-        self.diag_status_label.config(text=i18n.t("diag.working"))
+        self.diag_status_label.config(text=translations.t("diag.working"))
         threading.Thread(target=self._run_safely, args=(self._diagnostic_report_worker,), daemon=True).start()
 
     def _diagnostic_report_worker(self):
-        path = diagnostics.generate(__version__, self.categories, i18n.get_language())
+        path = diagnostic_report.generate(__version__, self.categories, translations.get_language())
         self._ui(self._diagnostic_report_done, path)
 
     def _diagnostic_report_done(self, path):
         self.diag_btn.config(state="normal")
         if path:
             self._last_report_path = path
-            self.diag_status_label.config(text=i18n.t("diag.done", path=path))
+            self.diag_status_label.config(text=translations.t("diag.done", path=path))
             self.diag_open_btn.config(state="normal")
         else:
-            self.diag_status_label.config(text=i18n.t("diag.failed"))
+            self.diag_status_label.config(text=translations.t("diag.failed"))
 
     def open_report_folder(self):
-        folder = os.path.dirname(getattr(self, "_last_report_path", "") or diagnostics.default_folder())
+        folder = os.path.dirname(getattr(self, "_last_report_path", "") or diagnostic_report.default_folder())
         if hasattr(os, "startfile"):   # Windows only
             try:
                 os.startfile(folder)
@@ -613,22 +613,22 @@ class CleanerApp:
                 pass
 
     def _refresh_quick_last_cleaned(self):
-        history = history_log.read_history()
+        history = cleanup_history.read_history()
         if not history:
-            self.quick_last_cleaned_label.config(text=i18n.t("quick.never"))
+            self.quick_last_cleaned_label.config(text=translations.t("quick.never"))
             return
         last = history[-1]
         when = last.get("timestamp", "")
-        freed = cleaner_core.format_size(last.get("bytes_freed", 0))
-        self.quick_last_cleaned_label.config(text=i18n.t("quick.last", when=when, freed=freed))
+        freed = junk_cleaner.format_size(last.get("bytes_freed", 0))
+        self.quick_last_cleaned_label.config(text=translations.t("quick.last", when=when, freed=freed))
 
     def quick_clean(self):
-        if not messagebox.askyesno(i18n.t("common.confirm"), i18n.t("quick.confirm")):
+        if not messagebox.askyesno(translations.t("common.confirm"), translations.t("quick.confirm")):
             return
         self.quick_clean_btn.config(state="disabled")
         self.quick_live.pack(fill="x", pady=(6, 0), after=self.quick_status_label)
         self._show_quick_progress(0, 0, "")
-        self.quick_status_label.config(text=i18n.t("quick.cleaning"), fg=Theme.TEXT_MUTED)
+        self.quick_status_label.config(text=translations.t("quick.cleaning"), fg=Theme.TEXT_MUTED)
         threading.Thread(target=self._run_safely, args=(self._quick_clean_worker,), daemon=True).start()
 
     def _quick_clean_worker(self):
@@ -654,15 +654,15 @@ class CleanerApp:
 
         for index, cat in enumerate(safe_categories):
             percent = 100 * index / len(safe_categories)
-            if cat.get("needs_admin") and not cleaner_core.is_admin():
+            if cat.get("needs_admin") and not junk_cleaner.is_admin():
                 skipped_admin.append(cat["name"])
                 continue
 
-            self._ui(self._show_quick_progress, percent, count, i18n.cat_name(cat))
+            self._ui(self._show_quick_progress, percent, count, translations.cat_name(cat))
 
             if cat.get("special") == "recycle_bin":
-                freed = cleaner_core.get_recycle_bin_size()
-                if cleaner_core.empty_recycle_bin():
+                freed = junk_cleaner.get_recycle_bin_size()
+                if junk_cleaner.empty_recycle_bin():
                     total_freed += freed
                     cleaned_ids.append(cat["id"])
                 continue
@@ -671,7 +671,7 @@ class CleanerApp:
             refused_count = 0
             file_filter = cat.get("file_filter")
             for p in cat["paths"]:
-                summary = cleaner_core.delete_dir_contents(p, log=None, file_filter=file_filter, on_file=tick)
+                summary = junk_cleaner.delete_dir_contents(p, log=None, file_filter=file_filter, on_file=tick)
                 cat_freed += summary["deleted_bytes"]
                 if summary.get("refused"):
                     refused_count += 1
@@ -694,13 +694,13 @@ class CleanerApp:
         else:
             self.quick_bar.stop()
             self.quick_bar.config(mode="determinate", value=100)
-        self.quick_count_label.config(text=i18n.t("quick.live", n=count))
+        self.quick_count_label.config(text=translations.t("quick.live", n=count))
         self.quick_file_label.config(text=name[:70])
 
     def _quick_clean_done(self, total_freed, cleaned_ids, skipped_admin, refused=()):
         self.quick_clean_btn.config(state="normal")
 
-        logged = history_log.log_cleanup({
+        logged = cleanup_history.log_cleanup({
             "timestamp": datetime.now().isoformat(timespec="seconds"),
             "categories": cleaned_ids,
             "bytes_freed": total_freed,
@@ -709,13 +709,13 @@ class CleanerApp:
         self._refresh_quick_last_cleaned()
         self._refresh_header_drive_label()
 
-        message = i18n.t("quick.done", freed=cleaner_core.format_size(total_freed))
+        message = translations.t("quick.done", freed=junk_cleaner.format_size(total_freed))
         if skipped_admin:
-            message += i18n.t("quick.skipped_admin", n=len(skipped_admin))
+            message += translations.t("quick.skipped_admin", n=len(skipped_admin))
         if refused:
-            message += i18n.t("quick.refused", n=len(refused))
+            message += translations.t("quick.refused", n=len(refused))
         if not logged:
-            message += i18n.t("quick.history_fail")
+            message += translations.t("quick.history_fail")
 
         self.quick_status_label.config(text=message, fg=(Theme.WARNING if (not logged or refused) else Theme.SUCCESS))
 
@@ -727,19 +727,19 @@ class CleanerApp:
     def _build_junk_tab(self):
         frame = self.tab_junk
 
-        if not cleaner_core.is_admin():
+        if not junk_cleaner.is_admin():
             banner = tk.Frame(frame, bg=Theme.WARNING_BG, highlightbackground=Theme.WARNING_BG, highlightthickness=1)
             banner.pack(fill="x", padx=14, pady=(14, 0))
             tk.Label(
                 banner,
-                text=i18n.t("junk.admin_banner"),
+                text=translations.t("junk.admin_banner"),
                 bg=Theme.WARNING_BG,
                 fg=Theme.WARNING,
                 font=Theme.FONT_BASE,
                 padx=12,
                 pady=10,
             ).pack(side="left")
-            ttk.Button(banner, text=i18n.t("junk.restart_admin"), command=self.restart_as_admin).pack(
+            ttk.Button(banner, text=translations.t("junk.restart_admin"), command=self.restart_as_admin).pack(
                 side="right", padx=10, pady=8
             )
 
@@ -768,26 +768,26 @@ class CleanerApp:
             name_row = tk.Frame(text_frame, bg=Theme.SURFACE)
             name_row.pack(anchor="w", fill="x")
 
-            name = i18n.cat_name(cat)
+            name = translations.cat_name(cat)
             if cat.get("needs_admin"):
-                name += i18n.t("junk.needs_admin")
+                name += translations.t("junk.needs_admin")
             tk.Label(name_row, text=name, bg=Theme.SURFACE, fg=Theme.TEXT, font=(Theme.FONT_FAMILY, 10, "bold")).pack(side="left")
 
             badge = cat.get("badge")
             if badge == "safe":
                 tk.Label(
-                    name_row, text=i18n.t("badge.safe"),
+                    name_row, text=translations.t("badge.safe"),
                     bg=Theme.SUCCESS_SOFT, fg=Theme.SUCCESS, font=Theme.FONT_MUTED,
                 ).pack(side="left", padx=(10, 0))
             elif badge == "caution":
                 tk.Label(
-                    name_row, text=i18n.t("badge.caution"),
+                    name_row, text=translations.t("badge.caution"),
                     bg=Theme.WARNING_BG, fg=Theme.WARNING, font=Theme.FONT_MUTED,
                 ).pack(side="left", padx=(10, 0))
 
             tk.Label(
                 text_frame,
-                text=i18n.cat_desc(cat),
+                text=translations.cat_desc(cat),
                 bg=Theme.SURFACE,
                 fg=Theme.TEXT_MUTED,
                 font=Theme.FONT_MUTED,
@@ -803,11 +803,11 @@ class CleanerApp:
 
         btn_row = ttk.Frame(frame)
         btn_row.pack(fill="x", padx=12, pady=(0, 12))
-        self.scan_btn = ttk.Button(btn_row, text=i18n.t("junk.scan"), command=self.scan_junk)
+        self.scan_btn = ttk.Button(btn_row, text=translations.t("junk.scan"), command=self.scan_junk)
         self.scan_btn.pack(side="left")
-        self.clean_btn = ttk.Button(btn_row, text=i18n.t("junk.clean_selected"), style="Accent.TButton", command=self.clean_junk)
+        self.clean_btn = ttk.Button(btn_row, text=translations.t("junk.clean_selected"), style="Accent.TButton", command=self.clean_junk)
         self.clean_btn.pack(side="left", padx=8)
-        self.total_label = ttk.Label(btn_row, text=i18n.t("junk.total_none"), style="Total.TLabel")
+        self.total_label = ttk.Label(btn_row, text=translations.t("junk.total_none"), style="Total.TLabel")
         self.total_label.pack(side="right")
 
         self.junk_log = LogBox(frame, height=7)
@@ -823,13 +823,13 @@ class CleanerApp:
         total = 0
         for cat in self.categories:
             if cat.get("special") == "recycle_bin":
-                size = cleaner_core.get_recycle_bin_size()
+                size = junk_cleaner.get_recycle_bin_size()
             else:
                 # Pass the category's file_filter so the scan counts only
                 # what cleaning would really delete (e.g. Thumbnail Cache
                 # removes thumbcache_* files, not the whole Explorer folder).
                 file_filter = cat.get("file_filter")
-                size = sum(cleaner_core.get_dir_size(p, file_filter=file_filter) for p in cat["paths"])
+                size = sum(junk_cleaner.get_dir_size(p, file_filter=file_filter) for p in cat["paths"])
             self.category_sizes[cat["id"]] = size
             total += size
             self._ui(self._update_category_size, cat["id"], size)
@@ -840,25 +840,25 @@ class CleanerApp:
         if label is None:
             return
         try:
-            label.config(text=cleaner_core.format_size(size))
+            label.config(text=junk_cleaner.format_size(size))
         except tk.TclError:
             pass   # widget was destroyed by a language switch
 
     def _scan_done(self, total):
-        self.total_label.config(text=i18n.t("junk.total", size=cleaner_core.format_size(total)))
+        self.total_label.config(text=translations.t("junk.total", size=junk_cleaner.format_size(total)))
         self.scan_btn.config(state="normal")
-        self.junk_log.log(i18n.t("junk.scan_done"))
+        self.junk_log.log(translations.t("junk.scan_done"))
 
     def clean_junk(self):
         selected = [c for c in self.categories if self.category_vars[c["id"]].get()]
         if not selected:
-            messagebox.showinfo(i18n.t("common.nothing_selected"), i18n.t("junk.select_one"))
+            messagebox.showinfo(translations.t("common.nothing_selected"), translations.t("junk.select_one"))
             return
-        if not messagebox.askyesno(i18n.t("junk.confirm_title"), i18n.t("junk.confirm_body", n=len(selected))):
+        if not messagebox.askyesno(translations.t("junk.confirm_title"), translations.t("junk.confirm_body", n=len(selected))):
             return
         self.clean_btn.config(state="disabled")
         system_drive = os.environ.get("SYSTEMDRIVE", "C:") + "\\"
-        usage_before = system_tools.get_free_space(system_drive)
+        usage_before = disk_space.get_free_space(system_drive)
         self._free_before = usage_before[2] if usage_before else None
         threading.Thread(target=self._run_safely, args=(self._clean_junk_worker, selected,), daemon=True).start()
 
@@ -869,21 +869,21 @@ class CleanerApp:
         feed = FileFeed(log)
 
         for cat in selected:
-            if cat.get("needs_admin") and not cleaner_core.is_admin():
-                log(i18n.t("junk.log.skip_admin", name=i18n.cat_name(cat)))
+            if cat.get("needs_admin") and not junk_cleaner.is_admin():
+                log(translations.t("junk.log.skip_admin", name=translations.cat_name(cat)))
                 continue
 
             if cat.get("special") == "recycle_bin":
-                freed = cleaner_core.get_recycle_bin_size()
-                if cleaner_core.empty_recycle_bin():
+                freed = junk_cleaner.get_recycle_bin_size()
+                if junk_cleaner.empty_recycle_bin():
                     total_freed += freed
                     cleaned_ids.append(cat["id"])
-                    log(i18n.t("junk.log.bin_emptied"))
+                    log(translations.t("junk.log.bin_emptied"))
                 else:
-                    log(i18n.t("junk.log.bin_failed"))
+                    log(translations.t("junk.log.bin_failed"))
                 continue
 
-            log("▶ " + i18n.cat_name(cat))
+            log("▶ " + translations.cat_name(cat))
             cat_freed = 0
             refused_count = 0
             file_filter = cat.get("file_filter")
@@ -894,47 +894,47 @@ class CleanerApp:
                     refused_count += 1
 
             if cat["paths"] and refused_count == len(cat["paths"]):
-                log(i18n.t("junk.log.protected", name=i18n.cat_name(cat)))
+                log(translations.t("junk.log.protected", name=translations.cat_name(cat)))
                 continue
 
             total_freed += cat_freed
             cleaned_ids.append(cat["id"])
-            log(i18n.t("junk.log.freed", name=i18n.cat_name(cat), size=cleaner_core.format_size(cat_freed)))
+            log(translations.t("junk.log.freed", name=translations.cat_name(cat), size=junk_cleaner.format_size(cat_freed)))
 
         self._ui(self._clean_done, total_freed, cleaned_ids)
 
     def _clean_done(self, total_freed, cleaned_ids):
-        self.junk_log.log(i18n.t("junk.log.done", size=cleaner_core.format_size(total_freed)))
+        self.junk_log.log(translations.t("junk.log.done", size=junk_cleaner.format_size(total_freed)))
         self.clean_btn.config(state="normal")
-        logged = history_log.log_cleanup({
+        logged = cleanup_history.log_cleanup({
             "timestamp": datetime.now().isoformat(timespec="seconds"),
             "categories": cleaned_ids,
             "bytes_freed": total_freed,
             "mode": "manual",
         })
         if not logged:
-            self.junk_log.log(i18n.t("junk.log.history_fail"))
+            self.junk_log.log(translations.t("junk.log.history_fail"))
 
         system_drive = os.environ.get("SYSTEMDRIVE", "C:") + "\\"
 
         if self._free_before is not None:
-            usage_after = system_tools.get_free_space(system_drive)
+            usage_after = disk_space.get_free_space(system_drive)
             free_after = usage_after[2] if usage_after else None
 
-            summary_lines = [i18n.t("junk.summary.freed", size=cleaner_core.format_size(total_freed))]
+            summary_lines = [translations.t("junk.summary.freed", size=junk_cleaner.format_size(total_freed))]
             if free_after is not None:
                 actual_gain = free_after - self._free_before
                 summary_lines.append("")
-                summary_lines.append(i18n.t("junk.summary.drive", drive=system_drive))
-                summary_lines.append(i18n.t("junk.summary.before", size=cleaner_core.format_size(self._free_before)))
-                summary_lines.append(i18n.t("junk.summary.after", size=cleaner_core.format_size(free_after)))
-                summary_lines.append(i18n.t("junk.summary.gained", size=cleaner_core.format_size(max(actual_gain, 0))))
-                self.junk_log.log(i18n.t(
+                summary_lines.append(translations.t("junk.summary.drive", drive=system_drive))
+                summary_lines.append(translations.t("junk.summary.before", size=junk_cleaner.format_size(self._free_before)))
+                summary_lines.append(translations.t("junk.summary.after", size=junk_cleaner.format_size(free_after)))
+                summary_lines.append(translations.t("junk.summary.gained", size=junk_cleaner.format_size(max(actual_gain, 0))))
+                self.junk_log.log(translations.t(
                     "junk.log.space", drive=system_drive,
-                    before=cleaner_core.format_size(self._free_before), after=cleaner_core.format_size(free_after),
+                    before=junk_cleaner.format_size(self._free_before), after=junk_cleaner.format_size(free_after),
                 ))
 
-            messagebox.showinfo(i18n.t("junk.complete_title"), "\n".join(summary_lines))
+            messagebox.showinfo(translations.t("junk.complete_title"), "\n".join(summary_lines))
             self._refresh_header_drive_label()
 
         self._free_before = None
@@ -974,40 +974,40 @@ class CleanerApp:
                 # Launch request rejected by the OS (not a UAC cancel —
                 # those never reach here). Restore the window and report.
                 self.root.deiconify()
-                messagebox.showerror(i18n.t("common.error"), i18n.t("admin.restart_fail", code=ret))
+                messagebox.showerror(translations.t("common.error"), translations.t("admin.restart_fail", code=ret))
             else:
                 # Request accepted — UAC dialog is (or will be) showing.
                 # Give it 300 ms to appear, then close this instance.
                 self.root.after(300, lambda: (self.shutdown(), self.root.destroy()))
         except Exception as e:
             self.root.deiconify()
-            messagebox.showerror(i18n.t("common.error"), i18n.t("admin.restart_exc", err=e))
+            messagebox.showerror(translations.t("common.error"), translations.t("admin.restart_exc", err=e))
 
     # ------------------------------------------------------------------
     # Tab 2: Browser & Network
     # ------------------------------------------------------------------
     def _build_browser_tab(self):
         frame = self.tab_browser
-        ttk.Label(frame, text=i18n.t("br.history_title"), style="Section.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
+        ttk.Label(frame, text=translations.t("br.history_title"), style="Section.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
         ttk.Label(
             frame,
-            text=i18n.t("br.history_desc"),
+            text=translations.t("br.history_desc"),
             style="Muted.TLabel", wraplength=760, justify="left",
         ).pack(anchor="w", padx=10)
 
-        self.browser_status_label = ttk.Label(frame, text=i18n.t("br.status_initial"))
+        self.browser_status_label = ttk.Label(frame, text=translations.t("br.status_initial"))
         self.browser_status_label.pack(anchor="w", padx=10, pady=5)
 
         btn_frame = ttk.Frame(frame)
         btn_frame.pack(anchor="w", padx=10, pady=5)
-        ttk.Button(btn_frame, text=i18n.t("br.check"), command=self.check_browser_status).pack(side="left")
-        self.clear_history_btn = ttk.Button(btn_frame, text=i18n.t("br.clear"), style="Accent.TButton", command=self.clear_history, state="disabled")
+        ttk.Button(btn_frame, text=translations.t("br.check"), command=self.check_browser_status).pack(side="left")
+        self.clear_history_btn = ttk.Button(btn_frame, text=translations.t("br.clear"), style="Accent.TButton", command=self.clear_history, state="disabled")
         self.clear_history_btn.pack(side="left", padx=5)
 
         ttk.Separator(frame).pack(fill="x", padx=10, pady=10)
-        ttk.Label(frame, text=i18n.t("br.network_title"), style="Section.TLabel").pack(anchor="w", padx=10)
-        ttk.Label(frame, text=i18n.t("br.network_desc"), style="Muted.TLabel").pack(anchor="w", padx=10)
-        ttk.Button(frame, text=i18n.t("br.flush"), command=self.flush_dns).pack(anchor="w", padx=10, pady=5)
+        ttk.Label(frame, text=translations.t("br.network_title"), style="Section.TLabel").pack(anchor="w", padx=10)
+        ttk.Label(frame, text=translations.t("br.network_desc"), style="Muted.TLabel").pack(anchor="w", padx=10)
+        ttk.Button(frame, text=translations.t("br.flush"), command=self.flush_dns).pack(anchor="w", padx=10, pady=5)
 
         ttk.Separator(frame).pack(fill="x", padx=10, pady=10)
         self.browser_log = LogBox(frame, height=8)
@@ -1017,18 +1017,18 @@ class CleanerApp:
         threading.Thread(target=self._run_safely, args=(self._check_browser_status_worker,), daemon=True).start()
 
     def _check_browser_status_worker(self):
-        profiles = browser_core.get_browser_profiles()
+        profiles = browser_cleaner.get_browser_profiles()
         lines = []
         running_any = False
         for label, (browser_name, path) in profiles.items():
-            count = browser_core.get_history_entry_count(path)
-            running = browser_core.is_browser_running(browser_name)
+            count = browser_cleaner.get_history_entry_count(path)
+            running = browser_cleaner.is_browser_running(browser_name)
             if running:
                 running_any = True
-            status = i18n.t("br.running") if running else ""
-            lines.append(i18n.t("br.entry", label=label, count=count, status=status))
+            status = translations.t("br.running") if running else ""
+            lines.append(translations.t("br.entry", label=label, count=count, status=status))
         if not profiles:
-            lines.append(i18n.t("br.none"))
+            lines.append(translations.t("br.none"))
         self._ui(self._update_browser_status, "\n".join(lines), running_any, bool(profiles))
 
     def _update_browser_status(self, text, running_any, has_profiles):
@@ -1036,24 +1036,24 @@ class CleanerApp:
         self.clear_history_btn.config(state=("normal" if has_profiles and not running_any else "disabled"))
 
     def clear_history(self):
-        if not messagebox.askyesno(i18n.t("common.confirm"), i18n.t("br.confirm")):
+        if not messagebox.askyesno(translations.t("common.confirm"), translations.t("br.confirm")):
             return
         threading.Thread(target=self._run_safely, args=(self._clear_history_worker,), daemon=True).start()
 
     def _clear_history_worker(self):
         log = lambda m: self._ui(self.browser_log.log, m)
-        profiles = browser_core.get_browser_profiles()
+        profiles = browser_cleaner.get_browser_profiles()
         for label, (browser_name, path) in profiles.items():
-            if browser_core.is_browser_running(browser_name):
-                log(i18n.t("br.log.skip", label=label))
+            if browser_cleaner.is_browser_running(browser_name):
+                log(translations.t("br.log.skip", label=label))
                 continue
-            ok = browser_core.clear_browsing_history(path, lambda m, n=label: log(f"[{n}] {m}"))
-            log(i18n.t("br.log.result", label=label, result=i18n.t("common.done" if ok else "common.failed")))
+            ok = browser_cleaner.clear_browsing_history(path, lambda m, n=label: log(f"[{n}] {m}"))
+            log(translations.t("br.log.result", label=label, result=translations.t("common.done" if ok else "common.failed")))
         self._ui(self.check_browser_status)
 
     def flush_dns(self):
         log = lambda m: self._ui(self.browser_log.log, m)
-        threading.Thread(target=self._run_safely, args=(browser_core.flush_dns, log), daemon=True).start()
+        threading.Thread(target=self._run_safely, args=(browser_cleaner.flush_dns, log), daemon=True).start()
 
 
     # ------------------------------------------------------------------
@@ -1061,18 +1061,18 @@ class CleanerApp:
     # ------------------------------------------------------------------
     def _build_startup_tab(self):
         frame = self.tab_startup
-        ttk.Label(frame, text=i18n.t("st.desc1"), style="Muted.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
-        ttk.Label(frame, text=i18n.t("st.desc2"), style="Muted.TLabel").pack(anchor="w", padx=10)
+        ttk.Label(frame, text=translations.t("st.desc1"), style="Muted.TLabel").pack(anchor="w", padx=10, pady=(10, 0))
+        ttk.Label(frame, text=translations.t("st.desc2"), style="Muted.TLabel").pack(anchor="w", padx=10)
 
         btn_row = ttk.Frame(frame)
         btn_row.pack(anchor="w", padx=10, pady=5)
-        ttk.Button(btn_row, text=i18n.t("st.refresh"), command=self.refresh_startup_items).pack(side="left")
-        ttk.Button(btn_row, text=i18n.t("st.disable"), command=self.disable_selected_startup).pack(side="left", padx=5)
-        ttk.Button(btn_row, text=i18n.t("st.enable"), command=self.enable_selected_startup).pack(side="left")
+        ttk.Button(btn_row, text=translations.t("st.refresh"), command=self.refresh_startup_items).pack(side="left")
+        ttk.Button(btn_row, text=translations.t("st.disable"), command=self.disable_selected_startup).pack(side="left", padx=5)
+        ttk.Button(btn_row, text=translations.t("st.enable"), command=self.enable_selected_startup).pack(side="left")
 
         columns = ("name", "source", "status")
         self.startup_tree = ttk.Treeview(frame, columns=columns, show="headings", height=9, selectmode="extended")
-        for col, label in zip(columns, (i18n.t("st.col.name"), i18n.t("st.col.location"), i18n.t("st.col.status")), strict=True):
+        for col, label in zip(columns, (translations.t("st.col.name"), translations.t("st.col.location"), translations.t("st.col.status")), strict=True):
             self.startup_tree.heading(col, text=label)
         self.startup_tree.pack(fill="both", expand=True, padx=10, pady=5)
 
@@ -1091,9 +1091,9 @@ class CleanerApp:
         self.startup_items = items
         self.startup_tree.delete(*self.startup_tree.get_children())
         for idx, item in enumerate(items):
-            status = i18n.t("st.enabled") if item["enabled"] else i18n.t("st.disabled")
+            status = translations.t("st.enabled") if item["enabled"] else translations.t("st.disabled")
             self.startup_tree.insert("", "end", iid=str(idx), values=(item["name"], item["source"], status))
-        self.startup_log.log(i18n.t("st.found", n=len(items)))
+        self.startup_log.log(translations.t("st.found", n=len(items)))
 
     def _selected_startup_items(self):
         sel = self.startup_tree.selection()
@@ -1102,7 +1102,7 @@ class CleanerApp:
     def disable_selected_startup(self):
         items = [i for i in self._selected_startup_items() if i["enabled"]]
         if not items:
-            messagebox.showinfo(i18n.t("common.nothing_selected"), i18n.t("st.select_enabled"))
+            messagebox.showinfo(translations.t("common.nothing_selected"), translations.t("st.select_enabled"))
             return
         threading.Thread(target=self._run_safely, args=(self._disable_startup_worker, items,), daemon=True).start()
 
@@ -1110,13 +1110,13 @@ class CleanerApp:
         log = lambda m: self._ui(self.startup_log.log, m)
         for item in items:
             ok = startup_manager.disable_startup_item(item, log)
-            log(i18n.t("st.log.result", name=item["name"], result=i18n.t("st.res.disabled" if ok else "common.failed")))
+            log(translations.t("st.log.result", name=item["name"], result=translations.t("st.res.disabled" if ok else "common.failed")))
         self._ui(self.refresh_startup_items)
 
     def enable_selected_startup(self):
         items = [i for i in self._selected_startup_items() if not i["enabled"]]
         if not items:
-            messagebox.showinfo(i18n.t("common.nothing_selected"), i18n.t("st.select_disabled"))
+            messagebox.showinfo(translations.t("common.nothing_selected"), translations.t("st.select_disabled"))
             return
         threading.Thread(target=self._run_safely, args=(self._enable_startup_worker, items,), daemon=True).start()
 
@@ -1124,7 +1124,7 @@ class CleanerApp:
         log = lambda m: self._ui(self.startup_log.log, m)
         for item in items:
             ok = startup_manager.enable_startup_item(item, log)
-            log(i18n.t("st.log.result", name=item["name"], result=i18n.t("st.res.enabled" if ok else "common.failed")))
+            log(translations.t("st.log.result", name=item["name"], result=translations.t("st.res.enabled" if ok else "common.failed")))
         self._ui(self.refresh_startup_items)
 
 
@@ -1153,19 +1153,19 @@ def run_auto_clean():
             try:
                 if not cat.get("default_checked", True):
                     continue
-                if cat.get("needs_admin") and not cleaner_core.is_admin():
+                if cat.get("needs_admin") and not junk_cleaner.is_admin():
                     continue
 
                 if cat.get("special") == "recycle_bin":
-                    freed = cleaner_core.get_recycle_bin_size()
-                    if cleaner_core.empty_recycle_bin():
+                    freed = junk_cleaner.get_recycle_bin_size()
+                    if junk_cleaner.empty_recycle_bin():
                         total_freed += freed
                         cleaned_ids.append(cat["id"])
                     continue
 
                 file_filter = cat.get("file_filter")
                 for p in cat["paths"]:
-                    summary = cleaner_core.delete_dir_contents(p, file_filter=file_filter)
+                    summary = junk_cleaner.delete_dir_contents(p, file_filter=file_filter)
                     total_freed += summary["deleted_bytes"]
                 cleaned_ids.append(cat["id"])
             except Exception as exc:
@@ -1175,7 +1175,7 @@ def run_auto_clean():
                     pass
                 continue   # one category's bug must not stop the rest
 
-        history_log.log_cleanup({
+        cleanup_history.log_cleanup({
             "timestamp": datetime.now().isoformat(timespec="seconds"),
             "categories": cleaned_ids,
             "bytes_freed": total_freed,
@@ -1193,7 +1193,7 @@ def main():
         run_auto_clean()
         return
     try:
-        i18n.set_language(settings.get_language())
+        translations.set_language(settings.get_language())
     except Exception:
         pass   # fall back to the default language rather than not starting
     root = tk.Tk()
@@ -1211,8 +1211,8 @@ def main():
             pass
         try:
             messagebox.showerror(
-                i18n.t("err.start_title"),
-                i18n.t("err.start_body", kind=type(exc).__name__, err=exc),
+                translations.t("err.start_title"),
+                translations.t("err.start_body", kind=type(exc).__name__, err=exc),
             )
         except Exception:
             pass
