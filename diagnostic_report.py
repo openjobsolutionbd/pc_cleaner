@@ -32,6 +32,7 @@ import junk_cleaner
 import error_log
 import cleanup_history
 import startup_manager
+import startup_timing
 import disk_space
 
 REPORT_PREFIX = "diagnostics_"
@@ -297,6 +298,7 @@ def build_report(app_version: str, categories, language: str = "en", now: dateti
         "",
     ]
     out += _section("System", _system_lines)
+    out += _section("Start-up timing (this launch)", startup_timing.report_lines)
     out += _section("Junk categories (size and scan time)", lambda: _category_lines(categories))
     out += _section("Startup programs", _startup_lines)
     out += _section("Browsers", _browser_lines)

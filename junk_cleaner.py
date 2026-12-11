@@ -16,6 +16,7 @@ import os
 import stat
 import ctypes
 import ctypes.wintypes
+from concurrent.futures import ThreadPoolExecutor
 
 import browser_cleaner
 
@@ -408,6 +409,77 @@ def delete_dir_contents(path: str, log=None, file_filter=None, on_file=None) -> 
         log(f"{len(summary['skipped'])} file(s)/folder(s) skipped because they were in use (normal)")
 
     return summary
+
+
+# How many separate folders are cleaned at the same moment. Deleting many
+# small files spends most of its time waiting on the disk / file system,
+# so two folders at once finish noticeably sooner than one after another,
+# while staying gentle on slow (HDD) disks. Set to 1 to go back to the old
+# strictly one-at-a-time behaviour.
+CLEAN_WORKERS = 2
+
+
+def _paths_overlap(a: str, b: str) -> bool:
+    """True if folder `a` is the same as, inside, or around folder `b`."""
+    a = os.path.normcase(os.path.abspath(a)).rstrip("\\/")
+    b = os.path.normcase(os.path.abspath(b)).rstrip("\\/")
+    return a == b or a.startswith(b + os.sep) or b.startswith(a + os.sep)
+
+
+def delete_many(jobs: list, workers: int = CLEAN_WORKERS, log=None, on_file=None) -> list:
+    """Run delete_dir_contents() for several folders, a couple at a time.
+
+    jobs: list of (path, file_filter) pairs, exactly the arguments
+        delete_dir_contents() takes. Returns the list of summaries in the
+        SAME order as `jobs`.
+
+    on_file(job_index, file_path) is called for every removed file, from
+        whichever thread removed it, so it must be safe to call from
+        several threads at once.
+
+    Safety: every folder is still cleaned by delete_dir_contents() itself,
+    so all of its guards (protected folders refused, symlinks/junctions
+    never followed, locked files skipped) apply unchanged. On top of that:
+      * Two jobs whose folders are the same, or one inside the other, are
+        NEVER run at the same time. They run one by one after the
+        independent jobs have finished, so no two threads can ever work
+        on the same files.
+      * A job that fails with an unexpected error doesn't cancel the
+        others; the first such error is re-raised once everything else has
+        finished, so it still reaches the app's error log.
+    """
+    results = [None] * len(jobs)
+    errors = []
+
+    def run(index):
+        path, file_filter = jobs[index]
+        callback = (lambda f, i=index: on_file(i, f)) if on_file else None
+        try:
+            results[index] = delete_dir_contents(path, log=log, file_filter=file_filter, on_file=callback)
+        except Exception as exc:   # collected and re-raised below
+            errors.append(exc)
+
+    def clashes(i):
+        return any(
+            j != i and jobs[i][0] and jobs[j][0] and _paths_overlap(jobs[i][0], jobs[j][0])
+            for j in range(len(jobs))
+        )
+
+    independent = [i for i in range(len(jobs)) if not clashes(i)]
+    clashing = [i for i in range(len(jobs)) if i not in set(independent)]
+
+    if workers > 1 and len(independent) > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(run, independent))
+    else:
+        for i in independent:
+            run(i)
+    for i in clashing:
+        run(i)
+
+    if errors:
+        raise errors[0]
+    return results
 
 
 # ---------------------------------------------------------------------------

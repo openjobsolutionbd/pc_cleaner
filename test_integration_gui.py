@@ -620,5 +620,157 @@ class TestBuildFullCategories(unittest.TestCase):
             self.assertIn(cat.get("badge"), ("safe", "caution"))
 
 
+class TestParallelCleaningIntegration(unittest.TestCase):
+    """Quick Clean and Junk Cleanup now clean several folders at the same
+    time. These run the real workers end to end and check the results are
+    exactly what cleaning them one by one would have given.
+    """
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f"No display available to run the GUI: {e}")
+        self.app = wc.CleanerApp(self.root)
+        self.tmp_dir = tempfile.mkdtemp()
+        self.log_file = os.path.join(self.tmp_dir, "history.json")
+        self._history_patch = unittest.mock.patch.object(cleanup_history, "default_log_path", lambda: self.log_file)
+        self._history_patch.start()
+
+    def tearDown(self):
+        self._history_patch.stop()
+        self.app.shutdown()
+        _wait_for_worker_threads()
+        self.root.destroy()
+        _release_tk_objects(self)
+        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+
+    def _pump(self, ms=800):
+        self.root.after(ms, self.root.quit)
+        self.root.mainloop()
+
+    def _folder(self, *parts, size=100):
+        path = os.path.join(self.tmp_dir, *parts)
+        os.makedirs(path)
+        with open(os.path.join(path, "junk.bin"), "wb") as f:
+            f.write(b"x" * size)
+        return path
+
+    def _category(self, cat_id, paths, badge="safe"):
+        return {
+            "id": cat_id, "name": f"Name {cat_id}", "desc": "test", "paths": paths,
+            "needs_admin": False, "default_checked": True, "badge": badge,
+        }
+
+    def _quick_clean(self, categories):
+        self.app.categories = categories
+        with unittest.mock.patch.object(wc.junk_cleaner, "is_admin", return_value=True), \
+             unittest.mock.patch.object(self.app, "scan_junk"):
+            self.app._quick_clean_worker()
+            self._pump()
+        return cleanup_history.read_history(self.log_file)
+
+    def _junk_log_text(self):
+        return self.app.junk_log.text.get("1.0", "end")
+
+    # ---- Quick Clean -------------------------------------------------
+    def test_quick_clean_adds_up_a_category_with_two_folders(self):
+        one = self._folder("one", size=300)
+        two = self._folder("two", size=200)
+        history = self._quick_clean([self._category("multi", [one, two])])
+        self.assertEqual(history[0]["bytes_freed"], 500)
+        self.assertEqual(history[0]["categories"], ["multi"])
+        self.assertEqual(os.listdir(one) + os.listdir(two), [])
+
+    def test_quick_clean_many_categories_all_cleaned_in_the_usual_order(self):
+        cats = [self._category(f"c{i}", [self._folder(f"f{i}", size=10 * (i + 1))]) for i in range(6)]
+        history = self._quick_clean(cats)
+        self.assertEqual(history[0]["bytes_freed"], 10 * (1 + 2 + 3 + 4 + 5 + 6))
+        self.assertEqual(history[0]["categories"], [f"c{i}" for i in range(6)])
+
+    def test_quick_clean_nested_folders_in_two_categories_are_not_double_counted(self):
+        outer = self._folder("outer", size=100)
+        inner = self._folder("outer", "inner", size=50)
+        history = self._quick_clean([self._category("outer", [outer]), self._category("inner", [inner])])
+        self.assertEqual(history[0]["bytes_freed"], 150)
+        self.assertEqual(os.listdir(outer), [])
+
+    def test_quick_clean_protected_category_next_to_normal_ones_is_still_refused(self):
+        protected = self._folder("Users", "Me", "Documents", size=70)
+        normal = self._folder("normal", size=30)
+        history = self._quick_clean([self._category("prot", [protected]), self._category("norm", [normal])])
+        self.assertEqual(os.listdir(protected), ["junk.bin"])
+        self.assertEqual(history[0]["categories"], ["norm"])
+        self.assertEqual(history[0]["bytes_freed"], 30)
+
+    # ---- Junk Cleanup ------------------------------------------------
+    def test_junk_cleanup_cleans_everything_and_reports_each_category_in_order(self):
+        a1, a2 = self._folder("a1", size=300), self._folder("a2", size=200)
+        b = self._folder("b", size=400)
+        self.app._clean_junk_worker([self._category("alpha", [a1, a2]), self._category("beta", [b])])
+        self._pump()
+
+        self.assertEqual(os.listdir(a1) + os.listdir(a2) + os.listdir(b), [])
+        history = cleanup_history.read_history(self.log_file)
+        self.assertEqual(history[0]["bytes_freed"], 900)
+        self.assertEqual(history[0]["categories"], ["alpha", "beta"])
+
+        text = self._junk_log_text()
+        order = [text.index(s) for s in ("Name alpha: freed 500 B", "Name beta: freed 400 B")]
+        self.assertEqual(order, sorted(order), "per-category results must come in category order")
+        self.assertLess(text.index("▶ Name alpha"), text.index("Name alpha: freed"))
+        self.assertIn("[Name alpha]", text, "removed files are shown with their category in front")
+
+    def test_junk_cleanup_refuses_a_protected_category_and_says_so(self):
+        protected = self._folder("Users", "Me", "Documents", size=70)
+        normal = self._folder("normal", size=30)
+        self.app._clean_junk_worker([self._category("prot", [protected]), self._category("norm", [normal])])
+        self._pump()
+
+        self.assertEqual(os.listdir(protected), ["junk.bin"])
+        self.assertEqual(os.listdir(normal), [])
+        history = cleanup_history.read_history(self.log_file)
+        self.assertEqual(history[0]["categories"], ["norm"])
+        self.assertIn("Name prot", self._junk_log_text())
+        self.assertIn("protected", self._junk_log_text())
+
+    def test_junk_cleanup_skips_admin_categories_when_not_admin(self):
+        needs = self._folder("needs_admin", size=40)
+        free = self._folder("free", size=60)
+        cats = [self._category("adm", [needs]), self._category("free", [free])]
+        cats[0]["needs_admin"] = True
+        with unittest.mock.patch.object(wc.junk_cleaner, "is_admin", return_value=False):
+            self.app._clean_junk_worker(cats)
+            self._pump()
+        self.assertEqual(os.listdir(needs), ["junk.bin"])
+        self.assertEqual(os.listdir(free), [])
+
+
+class TestFileFeedIsThreadSafe(unittest.TestCase):
+    """Two folders are cleaned at once, so FileFeed.add() is called from two
+    threads. No line may ever be lost or sent twice.
+    """
+
+    def test_no_line_is_lost_or_duplicated_under_concurrent_adds(self):
+        sent = []
+        feed = wc.FileFeed(sent.append)
+        threads_n, per_thread = 8, 2000
+
+        def work(n):
+            for i in range(per_thread):
+                feed.add(f"{n}:{i}")
+
+        threads = [threading.Thread(target=work, args=(n,)) for n in range(threads_n)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+        feed.flush()
+
+        lines = "\n".join(sent).split("\n")
+        self.assertEqual(len(lines), threads_n * per_thread)
+        self.assertEqual(len(set(lines)), threads_n * per_thread)
+
+
 if __name__ == "__main__":
     unittest.main()

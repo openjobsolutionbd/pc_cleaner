@@ -91,7 +91,7 @@ class TestBuildReport(_Isolated):
         self.assertIn("PC Cleaner diagnostic report", text)
         self.assertIn("App version: 9.9.9", text)
         self.assertIn("Screen language: bn", text)
-        for title in ("System", "Junk categories (size and scan time)", "Startup programs",
+        for title in ("System", "Start-up timing (this launch)", "Junk categories (size and scan time)", "Startup programs",
                       "Browsers", "Recent cleanups", "Recent errors"):
             self.assertIn(f"== {title} ==", text)
         self.assertIn("Report generated in", text)

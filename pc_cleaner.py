@@ -12,6 +12,7 @@ Run with a GUI:      python pc_cleaner.py
 Run headless (used by a Task-Scheduler entry, if one exists): python pc_cleaner.py --auto-clean
 """
 
+import startup_timing   # keep first: it starts the start-up stopwatch
 import os
 import sys
 import threading
@@ -32,8 +33,10 @@ import error_log
 import translations
 import settings
 
+startup_timing.mark("modules loaded")
 
-__version__ = "1.7.2"
+
+__version__ = "1.7.3"
 
 
 # ----------------------------------------------------------------------
@@ -215,33 +218,30 @@ def build_full_categories():
 
 
 class FileFeed:
-    """Collects file names in a worker thread and sends them to the screen
+    """Collects file names in worker threads and sends them to the screen
     in batches, so thousands of files don't freeze the window. Names are
-    only shown, never saved."""
+    only shown, never saved. Safe to call add() from several threads at
+    once (folders are cleaned two at a time)."""
 
     def __init__(self, send):
         self.send, self.lines, self.last = send, [], time.monotonic()
+        self._lock = threading.Lock()
 
     def add(self, line):
-        self.lines.append(line)
-        if len(self.lines) >= 200 or time.monotonic() - self.last > 0.2:
-            self.flush()
+        with self._lock:
+            self.lines.append(line)
+            if len(self.lines) >= 200 or time.monotonic() - self.last > 0.2:
+                self._flush_locked()
 
     def flush(self):
+        with self._lock:
+            self._flush_locked()
+
+    def _flush_locked(self):
         if self.lines:
             self.send("\n".join(self.lines))
             self.lines = []
         self.last = time.monotonic()
-
-    def clean(self, path, file_filter, log=None):
-        summary = junk_cleaner.delete_dir_contents(
-            path, log, file_filter=file_filter,
-            on_file=lambda f: self.add("  ✓ " + os.path.relpath(f, path)),
-        )
-        for f in summary["skipped"]:
-            self.add("  ⚠ " + os.path.relpath(f, path))
-        self.flush()
-        return summary
 
 
 class LogBox:
@@ -643,42 +643,59 @@ class CleanerApp:
         cleaned_ids = []
         skipped_admin = []
         refused = []   # categories whose every folder was refused as protected
-        count, last, percent = 0, 0.0, 0.0
 
-        def tick(path):
-            nonlocal count, last
-            count += 1
-            if time.monotonic() - last > 0.05:   # don't flood the window
-                last = time.monotonic()
-                self._ui(self._show_quick_progress, percent, count, os.path.basename(path))
-
-        for index, cat in enumerate(safe_categories):
-            percent = 100 * index / len(safe_categories)
+        runnable = []
+        for cat in safe_categories:
             if cat.get("needs_admin") and not junk_cleaner.is_admin():
                 skipped_admin.append(cat["name"])
                 continue
+            runnable.append(cat)
 
-            self._ui(self._show_quick_progress, percent, count, translations.cat_name(cat))
-
+        # Every folder of every normal category goes into one list and is
+        # cleaned two at a time (junk_cleaner.delete_many). The Recycle Bin
+        # isn't a plain folder, so it's emptied afterwards.
+        jobs, owners = [], []
+        for cat in runnable:
             if cat.get("special") == "recycle_bin":
+                continue
+            for p in cat["paths"]:
+                jobs.append((p, cat.get("file_filter")))
+                owners.append(cat["id"])
+
+        count, last = 0, 0.0
+        count_lock = threading.Lock()   # tick() is called from two threads
+
+        def tick(index, path):
+            nonlocal count, last
+            with count_lock:
+                count += 1
+                due = time.monotonic() - last > 0.05   # don't flood the window
+                if due:
+                    last = time.monotonic()
+                    shown = count
+            if due:
+                self._ui(self._show_quick_progress, 0, shown, os.path.basename(path))
+
+        summaries = junk_cleaner.delete_many(jobs, on_file=tick)
+        by_category: dict[str, list] = {}
+        for cat_id, summary in zip(owners, summaries, strict=True):
+            by_category.setdefault(cat_id, []).append(summary)
+
+        for cat in runnable:
+            if cat.get("special") == "recycle_bin":
+                self._ui(self._show_quick_progress, 0, count, translations.cat_name(cat))
                 freed = junk_cleaner.get_recycle_bin_size()
                 if junk_cleaner.empty_recycle_bin():
                     total_freed += freed
                     cleaned_ids.append(cat["id"])
                 continue
 
-            cat_freed = 0
-            refused_count = 0
-            file_filter = cat.get("file_filter")
-            for p in cat["paths"]:
-                summary = junk_cleaner.delete_dir_contents(p, log=None, file_filter=file_filter, on_file=tick)
-                cat_freed += summary["deleted_bytes"]
-                if summary.get("refused"):
-                    refused_count += 1
+            cat_summaries = by_category.get(cat["id"], [])
+            refused_count = sum(1 for s in cat_summaries if s.get("refused"))
             if cat["paths"] and refused_count == len(cat["paths"]):
                 refused.append(cat["name"])
                 continue
-            total_freed += cat_freed
+            total_freed += sum(s["deleted_bytes"] for s in cat_summaries)
             cleaned_ids.append(cat["id"])
 
         self._ui(self._show_quick_progress, 100, count, "")
@@ -845,6 +862,7 @@ class CleanerApp:
             pass   # widget was destroyed by a language switch
 
     def _scan_done(self, total):
+        startup_timing.mark_once("first scan finished")
         self.total_label.config(text=translations.t("junk.total", size=junk_cleaner.format_size(total)))
         self.scan_btn.config(state="normal")
         self.junk_log.log(translations.t("junk.scan_done"))
@@ -868,11 +886,39 @@ class CleanerApp:
         log = lambda m: self._ui(self.junk_log.log, m)
         feed = FileFeed(log)
 
+        # Categories that need Administrator are skipped (and said so)
+        # before anything starts.
+        runnable = []
         for cat in selected:
             if cat.get("needs_admin") and not junk_cleaner.is_admin():
                 log(translations.t("junk.log.skip_admin", name=translations.cat_name(cat)))
                 continue
+            runnable.append(cat)
 
+        # Every folder of every normal category goes into one list and is
+        # cleaned two at a time (junk_cleaner.delete_many). While they run,
+        # each removed file is shown with its category in front, because
+        # two folders' files can be mixed together on screen.
+        jobs, owners = [], []
+        for cat in runnable:
+            if cat.get("special") == "recycle_bin":
+                continue
+            for p in cat["paths"]:
+                jobs.append((p, cat.get("file_filter")))
+                owners.append(cat)
+        names = [translations.cat_name(c) for c in owners]
+
+        def show_file(index, path):
+            feed.add(f"  ✓ [{names[index]}] {os.path.relpath(path, jobs[index][0])}")
+
+        summaries = junk_cleaner.delete_many(jobs, log=log, on_file=show_file)
+        feed.flush()
+        by_category: dict[str, list] = {}
+        for owner, summary in zip(owners, summaries, strict=True):
+            by_category.setdefault(owner["id"], []).append(summary)
+
+        # Then the results, one category at a time in the usual order.
+        for cat in runnable:
             if cat.get("special") == "recycle_bin":
                 freed = junk_cleaner.get_recycle_bin_size()
                 if junk_cleaner.empty_recycle_bin():
@@ -883,23 +929,25 @@ class CleanerApp:
                     log(translations.t("junk.log.bin_failed"))
                 continue
 
-            log("▶ " + translations.cat_name(cat))
+            name = translations.cat_name(cat)
+            log("▶ " + name)
             cat_freed = 0
             refused_count = 0
-            file_filter = cat.get("file_filter")
-            for p in cat["paths"]:
-                summary = feed.clean(p, file_filter, log)
+            for path, summary in zip(cat["paths"], by_category.get(cat["id"], []), strict=True):
                 cat_freed += summary["deleted_bytes"]
                 if summary.get("refused"):
                     refused_count += 1
+                for f in summary["skipped"]:
+                    feed.add("  ⚠ " + os.path.relpath(f, path))
+            feed.flush()
 
             if cat["paths"] and refused_count == len(cat["paths"]):
-                log(translations.t("junk.log.protected", name=translations.cat_name(cat)))
+                log(translations.t("junk.log.protected", name=name))
                 continue
 
             total_freed += cat_freed
             cleaned_ids.append(cat["id"])
-            log(translations.t("junk.log.freed", name=translations.cat_name(cat), size=junk_cleaner.format_size(cat_freed)))
+            log(translations.t("junk.log.freed", name=name, size=junk_cleaner.format_size(cat_freed)))
 
         self._ui(self._clean_done, total_freed, cleaned_ids)
 
@@ -1197,6 +1245,7 @@ def main():
     except Exception:
         pass   # fall back to the default language rather than not starting
     root = tk.Tk()
+    startup_timing.mark("window created")
     try:
         app = CleanerApp(root)
     except Exception as exc:
@@ -1218,6 +1267,8 @@ def main():
             pass
         root.destroy()
         return
+    startup_timing.mark("screen built")
+    root.after_idle(lambda: startup_timing.mark("window shown"))
     root.protocol("WM_DELETE_WINDOW", lambda: (app.shutdown(), root.destroy()))
     root.mainloop()
 

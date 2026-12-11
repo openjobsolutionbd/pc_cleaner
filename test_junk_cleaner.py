@@ -14,6 +14,8 @@ import os
 import stat
 import shutil
 import tempfile
+import threading
+import time
 import unittest
 import unittest.mock
 
@@ -1025,6 +1027,178 @@ class TestOnFileCallback(unittest.TestCase):
             seen = []
             core.delete_dir_contents(tmp, on_file=seen.append)
             self.assertEqual(sorted(seen), sorted(files))
+
+
+class TestDeleteMany(unittest.TestCase):
+    """delete_many() cleans several folders a couple at a time. It must give
+    exactly the same results as cleaning them one by one, and must never let
+    two threads work on the same files.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _folder(self, name, sizes=(10, 20, 30), under=None):
+        path = os.path.join(under or self.tmp, name)
+        os.makedirs(path)
+        for i, size in enumerate(sizes):
+            with open(os.path.join(path, f"f{i}.bin"), "wb") as f:
+                f.write(b"x" * size)
+        return path
+
+    def test_no_jobs_gives_an_empty_list(self):
+        self.assertEqual(core.delete_many([]), [])
+
+    def test_everything_is_deleted_and_results_follow_job_order(self):
+        a = self._folder("a", (100,))
+        b = self._folder("b", (10, 20))
+        c = self._folder("c", (1, 2, 3, 4))
+        results = core.delete_many([(a, None), (b, None), (c, None)])
+        self.assertEqual([r["deleted_bytes"] for r in results], [100, 30, 10])
+        self.assertEqual([r["deleted_files"] for r in results], [1, 2, 4])
+        for folder in (a, b, c):
+            self.assertEqual(os.listdir(folder), [])
+            self.assertTrue(os.path.isdir(folder), "the folder itself must survive")
+
+    def test_same_result_as_one_at_a_time(self):
+        seq_root = os.path.join(self.tmp, "seq")
+        par_root = os.path.join(self.tmp, "par")
+        os.makedirs(seq_root)
+        os.makedirs(par_root)
+        seq = [(self._folder(f"d{i}", (i + 1, 50), under=seq_root), None) for i in range(6)]
+        par = [(self._folder(f"d{i}", (i + 1, 50), under=par_root), None) for i in range(6)]
+        one_by_one = core.delete_many(seq, workers=1)
+        together = core.delete_many(par, workers=2)
+        self.assertEqual(one_by_one, together)
+
+    def test_independent_folders_really_run_at_the_same_time(self):
+        a, b = self._folder("a"), self._folder("b")
+        both_inside = threading.Barrier(2, timeout=5)   # only opens if two jobs are inside at once
+
+        def fake(path, log=None, file_filter=None, on_file=None):
+            both_inside.wait()
+            return {"deleted_bytes": 1, "deleted_files": 1, "deleted_dirs": 0, "skipped": [], "refused": False}
+
+        with unittest.mock.patch.object(core, "delete_dir_contents", side_effect=fake):
+            results = core.delete_many([(a, None), (b, None)], workers=2)
+        self.assertEqual(len(results), 2)
+
+    def test_one_worker_means_one_at_a_time_in_the_calling_thread(self):
+        folders = [self._folder(f"d{i}") for i in range(4)]
+        seen_threads, active, most = [], [0], [0]
+        lock = threading.Lock()
+
+        def fake(path, log=None, file_filter=None, on_file=None):
+            seen_threads.append(threading.current_thread())
+            with lock:
+                active[0] += 1
+                most[0] = max(most[0], active[0])
+            time.sleep(0.01)
+            with lock:
+                active[0] -= 1
+            return {"deleted_bytes": 0, "deleted_files": 0, "deleted_dirs": 0, "skipped": [], "refused": False}
+
+        with unittest.mock.patch.object(core, "delete_dir_contents", side_effect=fake):
+            core.delete_many([(f, None) for f in folders], workers=1)
+        self.assertEqual(most[0], 1)
+        self.assertEqual(set(seen_threads), {threading.current_thread()})
+
+    def test_never_more_than_the_allowed_number_at_once(self):
+        folders = [self._folder(f"d{i}") for i in range(8)]
+        active, most = [0], [0]
+        lock = threading.Lock()
+
+        def fake(path, log=None, file_filter=None, on_file=None):
+            with lock:
+                active[0] += 1
+                most[0] = max(most[0], active[0])
+            time.sleep(0.02)
+            with lock:
+                active[0] -= 1
+            return {"deleted_bytes": 0, "deleted_files": 0, "deleted_dirs": 0, "skipped": [], "refused": False}
+
+        with unittest.mock.patch.object(core, "delete_dir_contents", side_effect=fake):
+            core.delete_many([(f, None) for f in folders], workers=2)
+        self.assertLessEqual(most[0], 2)
+
+    def test_folders_inside_each_other_never_run_at_the_same_time(self):
+        outer = self._folder("outer", (100,))
+        inner = self._folder("inner", (50,), under=outer)
+        other = self._folder("other", (7,))
+        spans = {}
+
+        def fake(path, log=None, file_filter=None, on_file=None):
+            start = time.monotonic()
+            time.sleep(0.05)
+            spans[path] = (start, time.monotonic())
+            return {"deleted_bytes": 0, "deleted_files": 0, "deleted_dirs": 0, "skipped": [], "refused": False}
+
+        with unittest.mock.patch.object(core, "delete_dir_contents", side_effect=fake):
+            core.delete_many([(outer, None), (inner, None), (other, None)], workers=2)
+        (s1, e1), (s2, e2) = spans[outer], spans[inner]
+        self.assertTrue(e1 <= s2 or e2 <= s1, "outer and inner folder overlapped in time")
+
+    def test_the_same_folder_twice_is_safe_and_not_double_counted(self):
+        folder = self._folder("same", (100, 200))
+        results = core.delete_many([(folder, None), (folder, None)])
+        self.assertEqual(sum(r["deleted_bytes"] for r in results), 300)
+        self.assertEqual(os.listdir(folder), [])
+
+    def test_protected_folder_is_still_refused_next_to_ordinary_ones(self):
+        windows = self._folder("Windows", (5,))
+        ordinary = self._folder("ordinary", (9,))
+        results = core.delete_many([(windows, None), (ordinary, None)])
+        self.assertTrue(results[0]["refused"])
+        self.assertEqual(os.listdir(windows), ["f0.bin"], "a protected folder must never be emptied")
+        self.assertFalse(results[1]["refused"])
+        self.assertEqual(os.listdir(ordinary), [])
+
+    def test_each_job_uses_its_own_file_filter(self):
+        a = self._folder("a", (10,))
+        b = self._folder("b", (10,))
+        with open(os.path.join(a, "keep.txt"), "wb") as f:
+            f.write(b"k")
+        with open(os.path.join(b, "thumb_1.db"), "wb") as f:
+            f.write(b"t")
+        core.delete_many([(a, lambda n: n.endswith(".bin")), (b, lambda n: n.startswith("thumb_"))])
+        self.assertEqual(sorted(os.listdir(a)), ["keep.txt"])
+        self.assertEqual(sorted(os.listdir(b)), ["f0.bin"])
+
+    def test_on_file_receives_the_job_index_and_each_removed_file(self):
+        a = self._folder("a", (1, 1))
+        b = self._folder("b", (1,))
+        seen = []
+        lock = threading.Lock()
+
+        def record(index, path):
+            with lock:
+                seen.append((index, os.path.basename(path)))
+
+        core.delete_many([(a, None), (b, None)], on_file=record)
+        self.assertEqual(sorted(seen), [(0, "f0.bin"), (0, "f1.bin"), (1, "f0.bin")])
+
+    def test_an_empty_path_job_is_harmless(self):
+        folder = self._folder("real", (4,))
+        results = core.delete_many([("", None), (folder, None)])
+        self.assertEqual(results[0]["deleted_bytes"], 0)
+        self.assertEqual(results[1]["deleted_bytes"], 4)
+
+    def test_unexpected_error_is_raised_but_only_after_the_other_jobs_finished(self):
+        bad, good = self._folder("bad"), self._folder("good", (40,))
+        real = core.delete_dir_contents
+
+        def flaky(path, log=None, file_filter=None, on_file=None):
+            if path == bad:
+                raise RuntimeError("boom")
+            return real(path, log=log, file_filter=file_filter, on_file=on_file)
+
+        with unittest.mock.patch.object(core, "delete_dir_contents", side_effect=flaky), \
+             self.assertRaises(RuntimeError):
+            core.delete_many([(bad, None), (good, None)])
+        self.assertEqual(os.listdir(good), [], "the healthy folder must still have been cleaned")
 
 
 if __name__ == "__main__":
