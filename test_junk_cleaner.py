@@ -369,6 +369,27 @@ class TestDeletionEngineRefusesProtectedFolders(unittest.TestCase):
         self.assertEqual(os.listdir(docs), ["precious.docx"])
         self.assertIn("protected", " ".join(messages))
 
+    def test_a_dot_dot_spelling_of_documents_is_refused_and_untouched(self):
+        # The reported bypass: "...\\Temp\\..\\Documents" IS Documents, but
+        # used to look like an ordinary folder, so its files were deleted.
+        docs = self._folder_with_file("Users", "Me", "Documents")
+        os.makedirs(os.path.join(self.tmp, "Users", "Me", "Temp"))
+        sneaky = os.path.join(self.tmp, "Users", "Me", "Temp", "..", "Documents")
+        summary = core.delete_dir_contents(sneaky)
+        self.assertTrue(summary["refused"])
+        self.assertEqual(os.listdir(docs), ["precious.docx"])
+
+    def test_a_symlink_pointing_at_documents_is_refused_and_untouched(self):
+        docs = self._folder_with_file("Users", "Me", "Documents")
+        link = os.path.join(self.tmp, "cache")
+        try:
+            os.symlink(docs, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not supported on this platform/OS")
+        summary = core.delete_dir_contents(link)
+        self.assertTrue(summary["refused"])
+        self.assertEqual(os.listdir(docs), ["precious.docx"])
+
     def test_named_system_folder_is_refused(self):
         windows = self._folder_with_file("Windows")
         summary = core.delete_dir_contents(windows)
@@ -1140,6 +1161,28 @@ class TestDeleteMany(unittest.TestCase):
             core.delete_many([(outer, None), (inner, None), (other, None)], workers=2)
         (s1, e1), (s2, e2) = spans[outer], spans[inner]
         self.assertTrue(e1 <= s2 or e2 <= s1, "outer and inner folder overlapped in time")
+
+    def test_a_folder_reached_through_a_symlink_counts_as_the_same_folder(self):
+        real = self._folder("real", (10,))
+        link = os.path.join(self.tmp, "alias")
+        try:
+            os.symlink(real, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not supported on this platform/OS")
+        self.assertTrue(core._paths_overlap(real, link))
+        spans = {}
+
+        def fake(path, log=None, file_filter=None, on_file=None):
+            start = time.monotonic()
+            time.sleep(0.05)
+            spans[path] = (start, time.monotonic())
+            return {"deleted_bytes": 0, "deleted_files": 0, "deleted_dirs": 0, "skipped": [], "refused": False}
+
+        other = self._folder("other", (1,))
+        with unittest.mock.patch.object(core, "delete_dir_contents", side_effect=fake):
+            core.delete_many([(real, None), (link, None), (other, None)], workers=2)
+        (s1, e1), (s2, e2) = spans[real], spans[link]
+        self.assertTrue(e1 <= s2 or e2 <= s1, "a folder and its symlink alias ran at the same time")
 
     def test_the_same_folder_twice_is_safe_and_not_double_counted(self):
         folder = self._folder("same", (100, 200))

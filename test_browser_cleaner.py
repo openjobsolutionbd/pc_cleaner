@@ -333,5 +333,159 @@ class TestIsBrowserRunning(unittest.TestCase):
         run.assert_not_called()
 
 
+def _make_chrome_like_history_db(path):
+    """A History file like a real Chromium one: besides urls/visits it has
+    tables holding typed search terms, "most visited" data and downloads."""
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT);
+        CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER, visit_time INTEGER);
+        CREATE TABLE visit_source (id INTEGER PRIMARY KEY, source INTEGER);
+        CREATE TABLE keyword_search_terms (keyword_id INTEGER, url_id INTEGER, term TEXT, normalized_term TEXT);
+        CREATE TABLE segments (id INTEGER PRIMARY KEY, name TEXT, url_id INTEGER);
+        CREATE TABLE segment_usage (id INTEGER PRIMARY KEY, segment_id INTEGER, visit_count INTEGER);
+        CREATE TABLE downloads (id INTEGER PRIMARY KEY, target_path TEXT, tab_url TEXT);
+        INSERT INTO urls VALUES (1, 'https://secret.example/q', 'Secret page');
+        INSERT INTO visits VALUES (1, 1, 111);
+        INSERT INTO visit_source VALUES (1, 0);
+        INSERT INTO keyword_search_terms VALUES (2, 1, 'my embarrassing search', 'my embarrassing search');
+        INSERT INTO segments VALUES (1, 'https://secret.example/', 1);
+        INSERT INTO segment_usage VALUES (1, 1, 5);
+        INSERT INTO downloads VALUES (1, 'report.pdf', 'https://downloads.example/');
+    """)
+    conn.commit()
+    conn.close()
+
+
+def _count(path, table):
+    conn = sqlite3.connect(path)
+    try:
+        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    finally:
+        conn.close()
+
+
+class TestClearHistoryTouchesAllVisitData(unittest.TestCase):
+    def setUp(self):
+        self.profile = tempfile.mkdtemp()
+        self.history = os.path.join(self.profile, "History")
+        _make_chrome_like_history_db(self.history)
+        self.cookies = os.path.join(self.profile, "Cookies")
+        _make_fake_cookies_db(self.cookies)
+
+    def tearDown(self):
+        shutil.rmtree(self.profile, ignore_errors=True)
+
+    def test_typed_search_terms_and_most_visited_data_are_cleared_too(self):
+        self.assertTrue(bc.clear_browsing_history(self.profile))
+        for table in ("urls", "visits", "visit_source", "keyword_search_terms", "segments", "segment_usage"):
+            self.assertEqual(_count(self.history, table), 0, f"{table} must be empty after clearing")
+
+    def test_the_search_text_is_really_gone_from_the_file_not_just_unlinked(self):
+        bc.clear_browsing_history(self.profile)
+        with open(self.history, "rb") as f:
+            raw = f.read()
+        self.assertNotIn(b"embarrassing", raw)
+        self.assertNotIn(b"secret.example", raw)
+
+    def test_download_list_is_left_alone_like_chromes_own_separate_choice(self):
+        bc.clear_browsing_history(self.profile)
+        self.assertEqual(_count(self.history, "downloads"), 1)
+
+    def test_cookies_are_still_never_touched(self):
+        with open(self.cookies, "rb") as f:
+            before = f.read()
+        bc.clear_browsing_history(self.profile)
+        with open(self.cookies, "rb") as f:
+            self.assertEqual(f.read(), before)
+
+    def test_a_file_without_the_extra_tables_still_clears_normally(self):
+        os.remove(self.history)
+        _make_fake_history_db(self.history)   # only urls + visits
+        self.assertTrue(bc.clear_browsing_history(self.profile))
+        self.assertEqual(_count(self.history, "urls"), 0)
+
+
+class TestClearHistoryWithUnusableFiles(unittest.TestCase):
+    def setUp(self):
+        self.profile = tempfile.mkdtemp()
+        self.history = os.path.join(self.profile, "History")
+
+    def tearDown(self):
+        shutil.rmtree(self.profile, ignore_errors=True)
+
+    def test_a_damaged_file_is_reported_and_left_exactly_as_it_was(self):
+        garbage = b"this is not a sqlite database " * 40
+        with open(self.history, "wb") as f:
+            f.write(garbage)
+        messages = []
+        result = bc.clear_browsing_history(self.profile, messages.append)   # must not raise
+        self.assertFalse(result)
+        self.assertIn("damaged", " ".join(messages))
+        with open(self.history, "rb") as f:
+            self.assertEqual(f.read(), garbage)
+
+    def test_an_unexpected_layout_gets_its_own_message_not_the_browser_is_open_one(self):
+        conn = sqlite3.connect(self.history)
+        conn.execute("CREATE TABLE something_else (id INTEGER)")
+        conn.commit()
+        conn.close()
+        messages = []
+        self.assertFalse(bc.clear_browsing_history(self.profile, messages.append))
+        text = " ".join(messages)
+        self.assertIn("unexpected layout", text)
+        self.assertNotIn("still open", text)
+
+
+class TestClearHistoryNeverLeavesAHalfWrittenFile(unittest.TestCase):
+    """The swap-in must be atomic: if it fails part way, the real History
+    file is still the untouched original and no staging file is left."""
+
+    def setUp(self):
+        self.profile = tempfile.mkdtemp()
+        self.history = os.path.join(self.profile, "History")
+        _make_fake_history_db(self.history)
+        with open(self.history, "rb") as f:
+            self.original = f.read()
+
+    def tearDown(self):
+        shutil.rmtree(self.profile, ignore_errors=True)
+
+    def _staging_files(self):
+        return [n for n in os.listdir(self.profile) if n.endswith(bc._STAGING_SUFFIX)]
+
+    def test_a_failure_while_writing_the_new_copy_leaves_the_original_intact(self):
+        real_copy2 = shutil.copy2
+
+        def copy2_that_dies_on_the_staging_copy(src, dst, *a, **kw):
+            if str(dst).endswith(bc._STAGING_SUFFIX):
+                with open(dst, "wb") as partial:
+                    partial.write(b"half")          # a half-written file, then the disk "fills up"
+                raise OSError("simulated: disk full")
+            return real_copy2(src, dst, *a, **kw)
+
+        with unittest.mock.patch.object(bc.shutil, "copy2", side_effect=copy2_that_dies_on_the_staging_copy):
+            result = bc.clear_browsing_history(self.profile)
+        self.assertFalse(result)
+        with open(self.history, "rb") as f:
+            self.assertEqual(f.read(), self.original, "the real History file must be untouched")
+        self.assertEqual(self._staging_files(), [], "no half-written staging file may be left behind")
+
+    def test_a_failure_during_the_swap_leaves_the_original_intact_and_cleans_up(self):
+        with unittest.mock.patch.object(bc.os, "replace", side_effect=PermissionError("simulated: file in use")):
+            result = bc.clear_browsing_history(self.profile)
+        self.assertFalse(result)
+        with open(self.history, "rb") as f:
+            self.assertEqual(f.read(), self.original)
+        self.assertEqual(self._staging_files(), [])
+
+    def test_success_goes_through_one_atomic_replace_and_leaves_no_staging_file(self):
+        with unittest.mock.patch.object(bc.os, "replace", wraps=os.replace) as replace:
+            self.assertTrue(bc.clear_browsing_history(self.profile))
+        replace.assert_called_once()
+        self.assertEqual(self._staging_files(), [])
+        self.assertEqual(_count(self.history, "urls"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

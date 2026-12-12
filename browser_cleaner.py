@@ -136,13 +136,37 @@ def get_history_entry_count(profile_dir: str) -> int:
     return _read_only_query(history_file, "SELECT COUNT(*) FROM urls")
 
 
+# Tables in a Chromium "History" file that only hold data ABOUT visited pages
+# (typed search terms, "most visited" tiles, page-topic groups, ...). Chrome's
+# own "Clear browsing history" empties them together with `urls` and `visits`;
+# left behind, they still show what was searched for and visited. Only tables
+# found in the file are touched, because the set differs between browser
+# versions. The download list (`downloads`) is deliberately NOT here: Chrome
+# treats it as a separate choice from "browsing history".
+_VISIT_DATA_TABLES = (
+    "keyword_search_terms", "visit_source", "segment_usage", "segments",
+    "content_annotations", "context_annotations", "clusters",
+    "cluster_keywords", "clusters_and_visits", "cluster_visit_duplicates",
+)
+
+# Name of the half-written copy kept beside the real History file until it is
+# complete (see clear_browsing_history).
+_STAGING_SUFFIX = ".pccleaner-new"
+
+
 def clear_browsing_history(profile_dir: str, log=None) -> bool:
     """Deletes all rows from the History file's `urls` and `visits` tables.
     Never touches Cookies or Login Data — those are separate files this
     function never opens.
 
     Works on a temporary COPY of the History file, then swaps it in —
-    so a crash mid-operation can't corrupt the original.
+    so a crash mid-operation can't corrupt the original. The swap itself
+    is a single os.replace() of a complete, already-written file, never a
+    copy over the live file, so there is no moment when History is half
+    written.
+
+    Besides `urls` and `visits`, the tables in _VISIT_DATA_TABLES that
+    exist in the file are emptied too (typed search terms etc.).
 
     The deleted rows are also wiped from the file itself (secure_delete
     + VACUUM), not merely unlinked from the tables — otherwise the old
@@ -182,6 +206,10 @@ def clear_browsing_history(profile_dir: str, log=None) -> bool:
             # SQLite builds, e.g. Python's on Windows, default it to
             # OFF). Zero them out so "cleared" really means gone.
             cur.execute("PRAGMA secure_delete=ON")
+            existing = {row[0] for row in cur.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for table in _VISIT_DATA_TABLES:
+                if table in existing:
+                    cur.execute(f'DELETE FROM "{table}"')
             cur.execute("DELETE FROM visits")
             cur.execute("DELETE FROM urls")
             conn.commit()
@@ -198,7 +226,12 @@ def clear_browsing_history(profile_dir: str, log=None) -> bool:
         finally:
             conn.close()
 
-        shutil.copy2(tmp_copy, history_file)
+        # Write the finished copy NEXT TO the real file first, then swap it in
+        # with one atomic os.replace(). If anything fails before the swap
+        # (full disk, power cut), the real History file is still untouched.
+        staged = history_file + _STAGING_SUFFIX
+        shutil.copy2(tmp_copy, staged)
+        os.replace(staged, history_file)
 
         # The replacement we just wrote is guaranteed non-WAL (we forced
         # journal_mode=DELETE above), so it's fully self-contained. Any
@@ -220,7 +253,15 @@ def clear_browsing_history(profile_dir: str, log=None) -> bool:
         log("Browsing history cleared.")
         return True
     except sqlite3.OperationalError as e:
-        log(f"Could not clear history — is the browser still open? ({e})")
+        if "no such table" in str(e).lower():
+            log(f"This browser's history file has an unexpected layout — nothing was changed. ({e})")
+        else:
+            log(f"Could not clear history — is the browser still open? ({e})")
+        return False
+    except sqlite3.DatabaseError as e:
+        # OperationalError (above) is a kind of DatabaseError, so this only
+        # catches the rest: a damaged file, or one that isn't a database.
+        log(f"This history file looks damaged or is not a database — skipped, nothing was changed. ({e})")
         return False
     except OSError as e:
         log(f"Could not clear history: {e}")
@@ -233,6 +274,13 @@ def clear_browsing_history(profile_dir: str, log=None) -> bool:
                         os.remove(path)
                     except OSError:
                         pass
+        # A half-written staging file (failed before the swap) must not be left behind.
+        leftover = history_file + _STAGING_SUFFIX
+        if os.path.exists(leftover):
+            try:
+                os.remove(leftover)
+            except OSError:
+                pass
 
 
 def _read_only_query(db_file: str, query: str):

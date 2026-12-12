@@ -12,6 +12,7 @@ except where explicitly guarded by `if os.name == "nt"`. That's what makes
 it possible to unit-test the risky parts (deletion) on any OS.
 """
 
+import ntpath
 import os
 import stat
 import ctypes
@@ -101,24 +102,27 @@ def _split_path_parts(path: str) -> list:
     return [part for part in normalized.split("/") if part]
 
 
-def is_protected_root(path: str) -> bool:
-    """True if `path` is a drive root or a well-known critical folder that
-    should never be scanned/emptied/deleted as a whole — e.g. the user's
-    own Documents folder, or C:\\Windows.
+def _clean_path_text(path: str) -> str:
+    """The path as Windows itself would read it, for the protected-folder
+    check: "..", "." and mixed "/" "\\" are resolved, and the "\\\\?\\" long-path
+    prefix is dropped. Without this, "C:\\Windows\\.." (which IS the C:
+    drive root) or "...\\Temp\\..\\Documents" would not look protected."""
+    text = ntpath.normpath(path.strip())
+    for prefix in ("\\\\?\\", "\\\\.\\"):
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+    return text
 
-    A SUBFOLDER of a protected folder (e.g. "C:\\Users\\Me\\Documents\\Old")
-    is NOT protected by this check — only the critical folder itself is.
-    This matches the app's guarantee ("root folders/drives are never
-    deleted") without also blocking legitimate cleanup inside e.g.
-    Downloads or a user's home directory.
-    """
-    if not path:
-        return True  # empty/None path is never safe to act on
 
-    if is_drive_root(path):
+def _is_protected_spelling(text: str) -> bool:
+    """The name-based check on ONE already-cleaned spelling of a path."""
+    if is_drive_root(text):
         return True
 
-    parts = _split_path_parts(path)
+    # Windows ignores trailing dots and spaces ("C:\\Windows." is C:\\Windows),
+    # so they must not be able to hide a protected name.
+    parts = [part.rstrip(". ") for part in _split_path_parts(text)]
+    parts = [part for part in parts if part]
     if not parts:
         return True
 
@@ -129,13 +133,48 @@ def is_protected_root(path: str) -> bool:
 
     # User-profile-level folders like Documents/Desktop/Downloads are only
     # protected when they sit directly under a user's home folder
-    # (…\Users\<name>\Documents), not if some other folder happens to
+    # (…\Users\<n>\Documents), not if some other folder happens to
     # share that name deeper in a path.
     if base in _PROTECTED_USER_FOLDER_NAMES:
         parent = parts[-2].lower() if len(parts) >= 2 else ""
         grandparent = parts[-3].lower() if len(parts) >= 3 else ""
         if parent == "users" or grandparent == "users":
             return True
+
+    return False
+
+
+def is_protected_root(path: str) -> bool:
+    """True if `path` is a drive root or a well-known critical folder that
+    should never be scanned/emptied/deleted as a whole — e.g. the user's
+    own Documents folder, or C:\\Windows.
+
+    A SUBFOLDER of a protected folder (e.g. "C:\\Users\\Me\\Documents\\Old")
+    is NOT protected by this check — only the critical folder itself is.
+    This matches the app's guarantee ("root folders/drives are never
+    deleted") without also blocking legitimate cleanup inside e.g.
+    Downloads or a user's home directory.
+
+    The path is judged by what it REALLY is, not how it is spelled:
+      * "..", "." and mixed slashes are resolved, trailing dots/spaces
+        and the long-path prefix are ignored;
+      * if the path exists, where it truly points is checked too, so a
+        symlink/junction to a protected folder, or a short 8.3 name such
+        as "C:\\PROGRA~1", cannot be used to get past the check.
+    """
+    if not path:
+        return True  # empty/None path is never safe to act on
+
+    if _is_protected_spelling(_clean_path_text(path)):
+        return True
+
+    try:
+        if os.path.lexists(path):
+            real = os.path.realpath(path)
+            if _is_protected_spelling(_clean_path_text(real)):
+                return True
+    except (OSError, ValueError):
+        return True   # can't tell where it really points: refuse rather than risk it
 
     return False
 
@@ -421,8 +460,8 @@ CLEAN_WORKERS = 2
 
 def _paths_overlap(a: str, b: str) -> bool:
     """True if folder `a` is the same as, inside, or around folder `b`."""
-    a = os.path.normcase(os.path.abspath(a)).rstrip("\\/")
-    b = os.path.normcase(os.path.abspath(b)).rstrip("\\/")
+    a = os.path.normcase(os.path.realpath(a)).rstrip("\\/")
+    b = os.path.normcase(os.path.realpath(b)).rstrip("\\/")
     return a == b or a.startswith(b + os.sep) or b.startswith(a + os.sep)
 
 

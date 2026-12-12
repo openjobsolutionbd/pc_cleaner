@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import gc
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -744,6 +745,47 @@ class TestParallelCleaningIntegration(unittest.TestCase):
             self._pump()
         self.assertEqual(os.listdir(needs), ["junk.bin"])
         self.assertEqual(os.listdir(free), [])
+
+
+class TestClearHistoryKeepsGoingAfterOneProfileFails(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f"No display available to run the GUI: {e}")
+        self.app = wc.CleanerApp(self.root)
+
+    def tearDown(self):
+        self.app.shutdown()
+        _wait_for_worker_threads()
+        self.root.destroy()
+        _release_tk_objects(self)
+
+    def test_the_profiles_after_a_failing_one_are_still_cleared(self):
+        profiles = {"Chrome (Default)": ("Chrome", "p1"), "Chrome (Profile 1)": ("Chrome", "p2"), "Edge (Default)": ("Edge", "p3")}
+        calls = []
+
+        def fake_clear(path, log=None):
+            calls.append(path)
+            if path == "p1":
+                raise sqlite3.DatabaseError("file is not a database")
+            return True
+
+        with unittest.mock.patch.object(wc.browser_cleaner, "get_browser_profiles", return_value=profiles), \
+             unittest.mock.patch.object(wc.browser_cleaner, "is_browser_running", return_value=False), \
+             unittest.mock.patch.object(wc.browser_cleaner, "clear_browsing_history", side_effect=fake_clear), \
+             unittest.mock.patch.object(self.app, "check_browser_status"), \
+             unittest.mock.patch.object(wc.error_log, "record") as record:
+            self.app._clear_history_worker()
+            self.root.after(500, self.root.quit)
+            self.root.mainloop()
+
+        self.assertEqual(calls, ["p1", "p2", "p3"], "every profile must be tried, even after one failed")
+        record.assert_called_once()
+        self.assertIn("Chrome (Default)", record.call_args[0][0])
+        log_text = self.app.browser_log.text.get("1.0", "end")
+        for label in profiles:
+            self.assertIn(label, log_text)
 
 
 class TestFileFeedIsThreadSafe(unittest.TestCase):

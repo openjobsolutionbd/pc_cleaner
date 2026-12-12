@@ -36,7 +36,7 @@ import settings
 startup_timing.mark("modules loaded")
 
 
-__version__ = "1.7.3"
+__version__ = "1.7.4"
 
 
 # ----------------------------------------------------------------------
@@ -1095,7 +1095,11 @@ class CleanerApp:
             if browser_cleaner.is_browser_running(browser_name):
                 log(translations.t("br.log.skip", label=label))
                 continue
-            ok = browser_cleaner.clear_browsing_history(path, lambda m, n=label: log(f"[{n}] {m}"))
+            try:
+                ok = browser_cleaner.clear_browsing_history(path, lambda m, n=label: log(f"[{n}] {m}"))
+            except Exception as exc:   # one profile's unexpected problem must not stop the others
+                error_log.record(f"clear_history:{label}", exc)
+                ok = False
             log(translations.t("br.log.result", label=label, result=translations.t("common.done" if ok else "common.failed")))
         self._ui(self.check_browser_status)
 
