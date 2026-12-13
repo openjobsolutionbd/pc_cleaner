@@ -15,6 +15,7 @@ it possible to unit-test the risky parts (deletion) on any OS.
 import ntpath
 import os
 import stat
+import threading
 import ctypes
 import ctypes.wintypes
 from concurrent.futures import ThreadPoolExecutor
@@ -386,7 +387,161 @@ def _remove_tree_best_effort(path: str, summary: dict, on_file=None) -> bool:
     return True
 
 
-def delete_dir_contents(path: str, log=None, file_filter=None, on_file=None) -> dict:
+# How many files are removed at the same moment, shared by every folder being
+# cleaned. Removing small files is mostly waiting (file system, antivirus), so
+# several at once finish much sooner than one by one. Set to 1 for the old
+# strictly one-at-a-time behaviour.
+FILE_WORKERS = 4
+
+_BATCH_SIZE = 200      # files handed to a worker at a time: big enough to be cheap, small enough to share fairly
+_MAX_BATCHES_WAITING = 16   # the folder scan pauses when this many batches are queued (keeps memory small)
+
+
+def _remove_batch(batch: list, on_file=None) -> tuple:
+    """Worker task: remove each (path, size, folder) in `batch`.
+    Returns (bytes_freed, files_removed, [(path, folder) that could not be removed])."""
+    freed = removed = 0
+    failed = []
+    for full, size, folder in batch:
+        try:
+            _remove_file(full)
+        except OSError:
+            failed.append((full, folder))   # in use / permission denied: skip just this file
+            continue
+        freed += size
+        removed += 1
+        if on_file:
+            on_file(full)
+    return freed, removed, failed
+
+
+def _delete_entries_pooled(path: str, entries: list, summary: dict, on_file, pool) -> None:
+    """The same job as the plain loop in delete_dir_contents(), with the same
+    results, but the files are removed by the threads of `pool`.
+
+    One thread (this one) walks the folders and hands files over in batches;
+    the pool removes them. Only when every file is dealt with are the
+    now-empty folders removed, deepest first, so a folder is only ever
+    removed once everything inside it has been. Nothing is decided
+    differently from the plain loop: links/junctions are never entered or
+    removed, a file that can't be removed is just skipped (and its folders
+    are left in place), and only bytes really removed are counted.
+    """
+    slots = threading.BoundedSemaphore(_MAX_BATCHES_WAITING)
+    handed_over = []          # (future, is_top_level_batch), in the order handed over
+    parent_of: dict[str, str] = {}   # folder -> the folder it sits in
+    keep = set()              # folders that must NOT be removed (something is left inside)
+    folders_deepest_first = []
+
+    def hand_over(batch, top_level):
+        slots.acquire()
+        future = pool.submit(_remove_batch, batch, on_file)
+        future.add_done_callback(lambda _f: slots.release())
+        handed_over.append((future, top_level))
+
+    def keep_with_parents(folder):
+        while folder != path and folder not in keep:
+            keep.add(folder)
+            folder = parent_of.get(folder, path)
+
+    waiting = []              # files of sub-folders not yet handed over
+
+    def walk(folder):
+        try:
+            inside = list(os.scandir(folder))
+        except OSError:
+            summary["skipped"].append(folder)
+            keep_with_parents(folder)
+            return
+        for entry in inside:
+            full = entry.path
+            if _is_link_or_reparse_point(entry):
+                summary["skipped"].append(full)
+                keep_with_parents(folder)
+                continue
+            try:
+                is_dir = entry.is_dir(follow_symlinks=False)
+            except OSError:
+                summary["skipped"].append(full)
+                keep_with_parents(folder)
+                continue
+            if is_dir:
+                parent_of[full] = folder
+                walk(full)
+                folders_deepest_first.append(full)
+                continue
+            try:
+                size = entry.stat(follow_symlinks=False).st_size
+            except OSError:
+                size = 0
+            waiting.append((full, size, folder))
+            if len(waiting) >= _BATCH_SIZE:
+                batch = waiting[:]
+                waiting.clear()
+                hand_over(batch, False)
+
+    top_files = []
+    try:
+        for entry in entries:
+            full = entry.path
+            # Never follow or delete symlinks or junctions, file or folder.
+            if _is_link_or_reparse_point(entry):
+                continue
+            try:
+                is_dir = entry.is_dir(follow_symlinks=False)
+            except OSError:
+                summary["skipped"].append(full)
+                continue
+            if is_dir:
+                parent_of[full] = path
+                walk(full)
+                folders_deepest_first.append(full)
+                continue
+            try:
+                size = entry.stat(follow_symlinks=False).st_size
+            except OSError:
+                size = 0
+            top_files.append((full, size, path))
+            if len(top_files) >= _BATCH_SIZE:
+                batch = top_files[:]
+                top_files.clear()
+                hand_over(batch, True)
+        if waiting:
+            hand_over(waiting[:], False)
+        if top_files:
+            hand_over(top_files[:], True)
+    finally:
+        # Even if the walk failed part-way, never leave batches running behind our back.
+        for future, _ in handed_over:
+            try:
+                future.result()
+            except Exception:
+                pass
+
+    for future, top_level in handed_over:
+        freed, removed, failed = future.result()
+        summary["deleted_bytes"] += freed
+        if top_level:
+            summary["deleted_files"] += removed
+        for full, folder in failed:
+            summary["skipped"].append(full)
+            if folder != path:
+                keep_with_parents(folder)
+
+    for folder in folders_deepest_first:
+        if folder in keep:
+            continue
+        try:
+            os.rmdir(folder)
+        except OSError:
+            summary["skipped"].append(folder)
+            keep_with_parents(parent_of[folder])
+            continue
+        if parent_of[folder] == path:
+            summary["deleted_dirs"] += 1
+
+
+def delete_dir_contents(path: str, log=None, file_filter=None, on_file=None, file_pool=None) -> dict:
     """Delete everything INSIDE `path`, but keep `path` itself.
 
     This is the safety-critical function: it must never delete the
@@ -414,6 +569,11 @@ def delete_dir_contents(path: str, log=None, file_filter=None, on_file=None) -> 
     exactly the bytes that were really removed (see
     _remove_tree_best_effort). deleted_dirs counts top-level
     subfolders that were removed completely.
+
+    file_pool: optional ThreadPoolExecutor. When given (and no file_filter
+        is active), the files are removed by its threads instead of one by
+        one, with exactly the same results - see _delete_entries_pooled().
+        on_file is then called from several threads at once.
 
     Returns a summary dict: {"deleted_bytes", "deleted_files",
     "deleted_dirs", "skipped": [list of paths that could not be removed],
@@ -447,14 +607,18 @@ def delete_dir_contents(path: str, log=None, file_filter=None, on_file=None) -> 
         log(f"Path not found, skipping: {path}")
         return summary
 
+    if file_pool is not None and file_filter is None:
+        _delete_entries_pooled(path, entries, summary, on_file, file_pool)
+        entries = []   # all handled above
+
     for entry in entries:
         full = entry.path
 
-        # Never follow or delete symlinks — file or directory.
-        try:
-            if entry.is_symlink():
-                continue
-        except OSError:
+        # Never follow or delete symlinks or Windows junctions (any reparse
+        # point), file or directory. A junction is NOT reported as a symlink,
+        # so checking is_symlink() alone would walk straight into whatever
+        # folder it points at and empty that.
+        if _is_link_or_reparse_point(entry):
             continue
 
         try:
@@ -505,7 +669,7 @@ def _paths_overlap(a: str, b: str) -> bool:
     return a == b or a.startswith(b + os.sep) or b.startswith(a + os.sep)
 
 
-def delete_many(jobs: list, workers: int = CLEAN_WORKERS, log=None, on_file=None) -> list:
+def delete_many(jobs: list, workers: int = CLEAN_WORKERS, log=None, on_file=None, file_workers: int = FILE_WORKERS) -> list:
     """Run delete_dir_contents() for several folders, a couple at a time.
 
     jobs: list of (path, file_filter) pairs, exactly the arguments
@@ -515,6 +679,10 @@ def delete_many(jobs: list, workers: int = CLEAN_WORKERS, log=None, on_file=None
     on_file(job_index, file_path) is called for every removed file, from
         whichever thread removed it, so it must be safe to call from
         several threads at once.
+
+    file_workers: how many files are removed at the same moment overall,
+        by one pool shared by all the folders (1 = no pool, files are
+        removed one by one inside each folder).
 
     Safety: every folder is still cleaned by delete_dir_contents() itself,
     so all of its guards (protected folders refused, symlinks/junctions
@@ -529,12 +697,14 @@ def delete_many(jobs: list, workers: int = CLEAN_WORKERS, log=None, on_file=None
     """
     results = [None] * len(jobs)
     errors = []
+    file_pool = ThreadPoolExecutor(max_workers=file_workers) if file_workers > 1 and jobs else None
 
     def run(index):
         path, file_filter = jobs[index]
         callback = (lambda f, i=index: on_file(i, f)) if on_file else None
+        extra = {"file_pool": file_pool} if file_pool is not None else {}
         try:
-            results[index] = delete_dir_contents(path, log=log, file_filter=file_filter, on_file=callback)
+            results[index] = delete_dir_contents(path, log=log, file_filter=file_filter, on_file=callback, **extra)
         except Exception as exc:   # collected and re-raised below
             errors.append(exc)
 
@@ -547,14 +717,18 @@ def delete_many(jobs: list, workers: int = CLEAN_WORKERS, log=None, on_file=None
     independent = [i for i in range(len(jobs)) if not clashes(i)]
     clashing = [i for i in range(len(jobs)) if i not in set(independent)]
 
-    if workers > 1 and len(independent) > 1:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            list(pool.map(run, independent))
-    else:
-        for i in independent:
+    try:
+        if workers > 1 and len(independent) > 1:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                list(pool.map(run, independent))
+        else:
+            for i in independent:
+                run(i)
+        for i in clashing:
             run(i)
-    for i in clashing:
-        run(i)
+    finally:
+        if file_pool is not None:
+            file_pool.shutdown(wait=True)
 
     if errors:
         raise errors[0]

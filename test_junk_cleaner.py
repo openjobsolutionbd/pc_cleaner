@@ -11,12 +11,14 @@ Run with:  python -m unittest test_junk_cleaner.py -v
 """
 
 import os
+import random
 import stat
 import shutil
 import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 import unittest.mock
 
 import junk_cleaner as core
@@ -1099,7 +1101,7 @@ class TestDeleteMany(unittest.TestCase):
         a, b = self._folder("a"), self._folder("b")
         both_inside = threading.Barrier(2, timeout=5)   # only opens if two jobs are inside at once
 
-        def fake(path, log=None, file_filter=None, on_file=None):
+        def fake(path, log=None, file_filter=None, on_file=None, file_pool=None):
             both_inside.wait()
             return {"deleted_bytes": 1, "deleted_files": 1, "deleted_dirs": 0, "skipped": [], "refused": False}
 
@@ -1112,7 +1114,7 @@ class TestDeleteMany(unittest.TestCase):
         seen_threads, active, most = [], [0], [0]
         lock = threading.Lock()
 
-        def fake(path, log=None, file_filter=None, on_file=None):
+        def fake(path, log=None, file_filter=None, on_file=None, file_pool=None):
             seen_threads.append(threading.current_thread())
             with lock:
                 active[0] += 1
@@ -1132,7 +1134,7 @@ class TestDeleteMany(unittest.TestCase):
         active, most = [0], [0]
         lock = threading.Lock()
 
-        def fake(path, log=None, file_filter=None, on_file=None):
+        def fake(path, log=None, file_filter=None, on_file=None, file_pool=None):
             with lock:
                 active[0] += 1
                 most[0] = max(most[0], active[0])
@@ -1151,7 +1153,7 @@ class TestDeleteMany(unittest.TestCase):
         other = self._folder("other", (7,))
         spans = {}
 
-        def fake(path, log=None, file_filter=None, on_file=None):
+        def fake(path, log=None, file_filter=None, on_file=None, file_pool=None):
             start = time.monotonic()
             time.sleep(0.05)
             spans[path] = (start, time.monotonic())
@@ -1172,7 +1174,7 @@ class TestDeleteMany(unittest.TestCase):
         self.assertTrue(core._paths_overlap(real, link))
         spans = {}
 
-        def fake(path, log=None, file_filter=None, on_file=None):
+        def fake(path, log=None, file_filter=None, on_file=None, file_pool=None):
             start = time.monotonic()
             time.sleep(0.05)
             spans[path] = (start, time.monotonic())
@@ -1233,15 +1235,271 @@ class TestDeleteMany(unittest.TestCase):
         bad, good = self._folder("bad"), self._folder("good", (40,))
         real = core.delete_dir_contents
 
-        def flaky(path, log=None, file_filter=None, on_file=None):
+        def flaky(path, log=None, file_filter=None, on_file=None, file_pool=None):
             if path == bad:
                 raise RuntimeError("boom")
-            return real(path, log=log, file_filter=file_filter, on_file=on_file)
+            return real(path, log=log, file_filter=file_filter, on_file=on_file, file_pool=file_pool)
 
         with unittest.mock.patch.object(core, "delete_dir_contents", side_effect=flaky), \
              self.assertRaises(RuntimeError):
             core.delete_many([(bad, None), (good, None)])
         self.assertEqual(os.listdir(good), [], "the healthy folder must still have been cleaned")
+
+
+def _random_tree(root, seed):
+    """A reproducible random tree: nested folders, empty folders, files of
+    random size, "locked_*" files (the tests make these undeletable) and
+    symlinks (which must always be left alone)."""
+    rng = random.Random(seed)
+    folders = [root]
+    for _ in range(rng.randint(0, 25)):
+        folder = os.path.join(rng.choice(folders), f"d{len(folders)}")
+        os.makedirs(folder)
+        folders.append(folder)
+    for i, folder in enumerate(folders):
+        for j in range(rng.choice([0, 0, 1, 2, 5, 30])):
+            name = f"locked_{i}_{j}.bin" if rng.random() < 0.08 else f"f{i}_{j}.bin"
+            with open(os.path.join(folder, name), "wb") as f:
+                f.write(b"x" * rng.randint(0, 300))
+    for k in range(rng.randint(0, 3)):
+        try:
+            os.symlink(rng.choice(folders), os.path.join(rng.choice(folders), f"link{k}"))
+        except (OSError, NotImplementedError):
+            pass
+
+
+def _tree_listing(root):
+    found = []
+    for folder, _dirs, files in os.walk(root, followlinks=False):
+        relative = os.path.relpath(folder, root)
+        found.append(("dir", relative))
+        found += [("file", os.path.join(relative, name)) for name in files]
+    return sorted(found)
+
+
+class TestPooledDeletionMatchesPlainDeletion(unittest.TestCase):
+    """Cleaning with a pool of file workers must give EXACTLY the results of
+    the plain one-by-one engine: same numbers, same skipped list, same files
+    left behind, same on_file calls - including locked files and folders that
+    can't be removed. This is what makes the faster engine safe to use.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.pool = ThreadPoolExecutor(max_workers=4)
+
+    def tearDown(self):
+        self.pool.shutdown(wait=True)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _clean(self, root, pool, fail_rmdir_for=None):
+        real_remove_file, real_rmdir = core._remove_file, os.rmdir
+
+        def locked_remove(path):
+            if os.path.basename(path).startswith("locked_"):
+                raise PermissionError("simulated: file in use")
+            return real_remove_file(path)
+
+        def busy_rmdir(path):
+            if fail_rmdir_for and os.path.basename(path) == fail_rmdir_for:
+                raise OSError("simulated: folder busy")
+            return real_rmdir(path)
+
+        removed = []
+        with unittest.mock.patch.object(core, "_remove_file", locked_remove), \
+             unittest.mock.patch.object(core.os, "rmdir", busy_rmdir):
+            summary = core.delete_dir_contents(root, on_file=removed.append, file_pool=pool)
+        relative = lambda p: os.path.relpath(p, root)
+        summary = dict(summary, skipped=sorted(relative(p) for p in summary["skipped"]))
+        return summary, sorted(relative(p) for p in removed), _tree_listing(root)
+
+    def test_identical_results_on_many_random_trees(self):
+        for seed in range(60):
+            for batch_size in (1, 3, 200):
+                with self.subTest(seed=seed, batch_size=batch_size):
+                    plain_root = os.path.join(self.tmp, f"plain_{seed}_{batch_size}")
+                    pooled_root = os.path.join(self.tmp, f"pooled_{seed}_{batch_size}")
+                    os.makedirs(plain_root)
+                    os.makedirs(pooled_root)
+                    _random_tree(plain_root, seed)
+                    _random_tree(pooled_root, seed)
+                    fail_rmdir = random.Random(seed).choice([None, None, "d3", "d7"])
+                    plain = self._clean(plain_root, None, fail_rmdir)
+                    with unittest.mock.patch.object(core, "_BATCH_SIZE", batch_size):
+                        pooled = self._clean(pooled_root, self.pool, fail_rmdir)
+                    self.assertEqual(plain, pooled)
+
+    def test_a_locked_file_keeps_only_its_own_folders(self):
+        root = os.path.join(self.tmp, "r")
+        os.makedirs(os.path.join(root, "a", "b"))
+        os.makedirs(os.path.join(root, "clean"))
+        for rel in ("a/b/locked_x.bin", "a/b/gone.bin", "a/gone.bin", "clean/gone.bin", "top.bin", "locked_top.bin"):
+            with open(os.path.join(root, *rel.split("/")), "wb") as f:
+                f.write(b"123")
+        summary, _removed, left = self._clean(root, self.pool)
+        self.assertEqual(sorted(summary["skipped"]), ["a/b/locked_x.bin".replace("/", os.sep), "locked_top.bin"])
+        self.assertEqual(left, sorted([
+            ("dir", "."), ("dir", "a"), ("dir", os.path.join("a", "b")),
+            ("file", os.path.join("a", "b", "locked_x.bin")), ("file", os.path.join(".", "locked_top.bin")),
+        ]))
+        self.assertEqual(summary["deleted_bytes"], 12)           # top.bin, a/gone, a/b/gone, clean/gone
+        self.assertEqual(summary["deleted_files"], 1)            # only top-level files count: top.bin
+        self.assertEqual(summary["deleted_dirs"], 1)             # only "clean" went completely
+
+    def test_a_big_flat_folder_is_emptied_and_counted_exactly(self):
+        root = os.path.join(self.tmp, "flat")
+        os.makedirs(root)
+        for i in range(3000):
+            with open(os.path.join(root, f"f{i}"), "wb") as f:
+                f.write(b"x" * 7)
+        summary = core.delete_dir_contents(root, file_pool=self.pool)
+        self.assertEqual(os.listdir(root), [])
+        self.assertEqual((summary["deleted_bytes"], summary["deleted_files"], summary["skipped"]), (21000, 3000, []))
+
+    def test_a_filter_keeps_using_the_plain_path_and_leaves_folders_alone(self):
+        root = os.path.join(self.tmp, "thumbs")
+        os.makedirs(os.path.join(root, "sub"))
+        for name in ("thumb_1.db", "keep.dat", os.path.join("sub", "thumb_2.db")):
+            with open(os.path.join(root, name), "wb") as f:
+                f.write(b"x")
+        core.delete_dir_contents(root, file_filter=lambda n: n.startswith("thumb_"), file_pool=self.pool)
+        self.assertEqual(sorted(os.listdir(root)), ["keep.dat", "sub"])
+        self.assertEqual(os.listdir(os.path.join(root, "sub")), ["thumb_2.db"])
+
+    def test_a_protected_folder_is_still_refused_and_untouched_with_a_pool(self):
+        docs = os.path.join(self.tmp, "Users", "Me", "Documents")
+        os.makedirs(docs)
+        with open(os.path.join(docs, "precious.docx"), "wb") as f:
+            f.write(b"x")
+        summary = core.delete_dir_contents(docs, file_pool=self.pool)
+        self.assertTrue(summary["refused"])
+        self.assertEqual(os.listdir(docs), ["precious.docx"])
+
+    def test_links_inside_are_left_alone_and_their_targets_untouched(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        with open(os.path.join(outside, "important.txt"), "wb") as f:
+            f.write(b"x")
+        root = os.path.join(self.tmp, "r")
+        os.makedirs(os.path.join(root, "sub"))
+        try:
+            os.symlink(outside, os.path.join(root, "top_link"))
+            os.symlink(outside, os.path.join(root, "sub", "nested_link"))
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not supported on this platform/OS")
+        core.delete_dir_contents(root, file_pool=self.pool)
+        self.assertEqual(os.listdir(outside), ["important.txt"])
+        self.assertTrue(os.path.islink(os.path.join(root, "top_link")))
+        self.assertTrue(os.path.islink(os.path.join(root, "sub", "nested_link")))
+
+    def test_an_error_in_the_on_file_callback_surfaces_and_does_not_hang(self):
+        root = os.path.join(self.tmp, "r")
+        os.makedirs(root)
+        for i in range(50):
+            with open(os.path.join(root, f"f{i}"), "wb") as f:
+                f.write(b"x")
+
+        def explode(_path):
+            raise RuntimeError("callback bug")
+
+        outcome = []
+
+        def work():
+            try:
+                core.delete_dir_contents(root, on_file=explode, file_pool=self.pool)
+                outcome.append("returned")
+            except RuntimeError:
+                outcome.append("raised")
+
+        worker = threading.Thread(target=work)
+        worker.start()
+        worker.join(timeout=20)
+        self.assertFalse(worker.is_alive(), "cleaning hung after an error in a worker")
+        self.assertEqual(outcome, ["raised"])
+
+    def test_delete_many_gives_the_same_results_with_and_without_the_file_pool(self):
+        results = {}
+        for label, file_workers in (("one_by_one", 1), ("pooled", 4)):
+            base = os.path.join(self.tmp, label)
+            jobs = []
+            for c in range(3):
+                folder = os.path.join(base, f"cat{c}")
+                os.makedirs(folder)
+                _random_tree(folder, 100 + c)
+                jobs.append((folder, None))
+            summaries = core.delete_many(jobs, file_workers=file_workers)
+            results[label] = ([dict(s, skipped=sorted(os.path.relpath(p, base) for p in s["skipped"])) for s in summaries],
+                              _tree_listing(base))
+        self.assertEqual(results["one_by_one"], results["pooled"])
+
+    def test_delete_many_does_not_leave_its_worker_threads_running(self):
+        folder = os.path.join(self.tmp, "r")
+        os.makedirs(folder)
+        before = threading.active_count()
+        core.delete_many([(folder, None)], file_workers=4)
+        deadline = time.monotonic() + 5
+        while threading.active_count() > before and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertLessEqual(threading.active_count(), before)
+
+
+class _FakeEntry:
+    """Just enough of os.DirEntry for _is_link_or_reparse_point()."""
+
+    def __init__(self, symlink=False, attributes=0, stat_error=False):
+        self._symlink, self._attributes, self._stat_error = symlink, attributes, stat_error
+
+    def is_symlink(self):
+        return self._symlink
+
+    def stat(self, follow_symlinks=True):
+        if self._stat_error:
+            raise OSError("simulated")
+        return type("St", (), {"st_file_attributes": self._attributes})()
+
+
+class TestJunctionsAreNeverEntered(unittest.TestCase):
+    """A Windows junction is NOT reported as a symlink. It used to be skipped
+    only inside sub-folders; a junction sitting directly in the folder being
+    cleaned was entered and the folder it points at was emptied."""
+
+    def test_the_reparse_point_check(self):
+        reparse = stat.FILE_ATTRIBUTE_REPARSE_POINT
+        self.assertTrue(core._is_link_or_reparse_point(_FakeEntry(symlink=True)))
+        self.assertTrue(core._is_link_or_reparse_point(_FakeEntry(attributes=reparse | stat.FILE_ATTRIBUTE_DIRECTORY)))
+        self.assertTrue(core._is_link_or_reparse_point(_FakeEntry(stat_error=True)), "unreadable = unsafe")
+        self.assertFalse(core._is_link_or_reparse_point(_FakeEntry(attributes=stat.FILE_ATTRIBUTE_DIRECTORY)))
+
+    def _run(self, pool):
+        tmp = tempfile.mkdtemp()
+        try:
+            target = os.path.join(tmp, "somewhere_else")
+            os.makedirs(target)
+            with open(os.path.join(target, "important.txt"), "wb") as f:
+                f.write(b"x")
+            cleaned = os.path.join(tmp, "cache")
+            os.makedirs(os.path.join(cleaned, "junction_dir"))     # stands in for a junction
+            with open(os.path.join(cleaned, "junction_dir", "inside.txt"), "wb") as f:
+                f.write(b"x")
+            with open(os.path.join(cleaned, "plain.tmp"), "wb") as f:
+                f.write(b"x")
+            real_check = core._is_link_or_reparse_point
+            as_junction = lambda entry: entry.name == "junction_dir" or real_check(entry)
+            with unittest.mock.patch.object(core, "_is_link_or_reparse_point", as_junction):
+                summary = core.delete_dir_contents(cleaned, file_pool=pool)
+            self.assertEqual(sorted(os.listdir(cleaned)), ["junction_dir"])
+            self.assertEqual(os.listdir(os.path.join(cleaned, "junction_dir")), ["inside.txt"])
+            self.assertEqual(os.listdir(target), ["important.txt"])
+            self.assertEqual(summary["deleted_files"], 1)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_junction_directly_in_the_cleaned_folder_is_skipped_by_the_plain_engine(self):
+        self._run(None)
+
+    def test_a_junction_directly_in_the_cleaned_folder_is_skipped_by_the_pooled_engine(self):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self._run(pool)
 
 
 if __name__ == "__main__":
