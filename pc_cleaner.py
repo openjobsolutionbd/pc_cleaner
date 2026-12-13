@@ -14,6 +14,7 @@ Run headless (used by a Task-Scheduler entry, if one exists): python pc_cleaner.
 
 import startup_timing   # keep first: it starts the start-up stopwatch
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -36,7 +37,7 @@ import settings
 startup_timing.mark("modules loaded")
 
 
-__version__ = "1.7.4"
+__version__ = "1.7.5"
 
 
 # ----------------------------------------------------------------------
@@ -298,6 +299,29 @@ class ScrollableFrame(ttk.Frame):
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+
+
+def elevated_relaunch_command():
+    """What to run, with which arguments and from which folder, to start
+    this app again with Administrator rights. Returns (program, arguments, folder).
+
+    Windows can start an elevated ("runas") process in C:\\Windows\\System32 no
+    matter which folder is asked for (reported for ShellExecute, and the
+    folder argument is ignored in that case), so nothing here may depend on
+    the current folder: the script is always passed by its FULL path. A
+    relative one - e.g. after `python pc_cleaner.py` typed by hand - would
+    not be found from System32. Arguments are quoted the way Windows
+    expects, so a path with spaces or a trailing backslash survives.
+    """
+    if getattr(sys, "frozen", False):
+        # Packaged .exe: sys.executable IS the app, argv[0] is just its own path.
+        args = sys.argv[1:]
+        folder = os.path.dirname(os.path.abspath(sys.executable))
+    else:
+        script = os.path.abspath(sys.argv[0])
+        args = [script] + sys.argv[1:]
+        folder = os.path.dirname(script)
+    return sys.executable, subprocess.list2cmdline(args), folder
 
 
 class CleanerApp:
@@ -1013,10 +1037,10 @@ class CleanerApp:
         """
         try:
             import ctypes
-            params = " ".join(f'"{a}"' for a in sys.argv)
+            program, params, folder = elevated_relaunch_command()
             self.root.withdraw()   # hide before UAC so we don't sit behind it
             ret = ctypes.windll.shell32.ShellExecuteW(
-                None, "runas", sys.executable, params, None, 1
+                None, "runas", program, params, folder, 1
             )
             if ret <= 32:
                 # Launch request rejected by the OS (not a UAC cancel —

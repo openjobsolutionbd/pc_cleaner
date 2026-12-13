@@ -788,6 +788,78 @@ class TestClearHistoryKeepsGoingAfterOneProfileFails(unittest.TestCase):
             self.assertIn(label, log_text)
 
 
+class TestElevatedRelaunchCommand(unittest.TestCase):
+    """Windows may start an elevated process in System32 whatever folder is
+    asked for, so the relaunch must never depend on the current folder."""
+
+    def _command(self, argv, executable="C:\\Python\\python.exe", frozen=False):
+        with unittest.mock.patch.object(wc.sys, "argv", argv), \
+             unittest.mock.patch.object(wc.sys, "executable", executable), \
+             unittest.mock.patch.object(wc.sys, "frozen", frozen, create=True):
+            return wc.elevated_relaunch_command()
+
+    def test_a_relative_script_path_is_turned_into_a_full_path(self):
+        tmp = tempfile.mkdtemp()
+        old_cwd = os.getcwd()
+        try:
+            os.chdir(tmp)
+            program, params, folder = self._command(["pc_cleaner.py"])
+        finally:
+            os.chdir(old_cwd)
+            shutil.rmtree(tmp, ignore_errors=True)
+        full = os.path.join(os.path.realpath(tmp), "pc_cleaner.py")
+        self.assertEqual(os.path.realpath(params.strip('"')), full)
+        self.assertTrue(os.path.isabs(params.strip('"')), "the script must be passed by full path")
+        self.assertEqual(os.path.realpath(folder), os.path.realpath(tmp))
+        self.assertEqual(program, "C:\\Python\\python.exe")
+
+    def test_extra_arguments_are_kept_after_the_script(self):
+        _, params, _ = self._command([os.path.abspath("pc_cleaner.py"), "--auto-clean"])
+        self.assertTrue(params.endswith("--auto-clean"))
+
+    def test_paths_with_spaces_are_quoted(self):
+        script = os.path.join(tempfile.gettempdir(), "my folder", "pc_cleaner.py")
+        _, params, _ = self._command([script])
+        self.assertEqual(params, '"' + script + '"')
+
+    def test_a_trailing_backslash_in_an_argument_does_not_break_the_quoting(self):
+        _, params, _ = self._command([os.path.abspath("pc_cleaner.py"), "C:\\some dir\\"])
+        self.assertTrue(params.endswith('"C:\\some dir\\\\"'))
+
+    def test_a_packaged_exe_is_not_passed_its_own_path_as_an_argument(self):
+        program, params, folder = self._command(["C:\\Apps\\PCCleaner.exe", "--auto-clean"],
+                                                executable="C:\\Apps\\PCCleaner.exe", frozen=True)
+        self.assertEqual(program, "C:\\Apps\\PCCleaner.exe")
+        self.assertEqual(params, "--auto-clean")
+
+
+class TestRestartAsAdminUsesFullPaths(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f"No display available to run the GUI: {e}")
+        self.app = wc.CleanerApp(self.root)
+
+    def tearDown(self):
+        self.app.shutdown()
+        _wait_for_worker_threads()
+        self.root.destroy()
+        _release_tk_objects(self)
+
+    def test_shellexecute_receives_the_full_path_and_a_folder(self):
+        windll = unittest.mock.MagicMock()
+        windll.shell32.ShellExecuteW.return_value = 5     # "refused": keeps the window open, no UAC flow
+        with unittest.mock.patch("ctypes.windll", windll, create=True), \
+             unittest.mock.patch.object(wc.sys, "argv", ["pc_cleaner.py"]), \
+             unittest.mock.patch.object(wc.messagebox, "showerror"):
+            self.app.restart_as_admin()
+        verb, program, params, folder, _show = windll.shell32.ShellExecuteW.call_args[0][1:]
+        self.assertEqual(verb, "runas")
+        self.assertTrue(os.path.isabs(params.strip('"')))
+        self.assertTrue(os.path.isabs(folder))
+
+
 class TestFileFeedIsThreadSafe(unittest.TestCase):
     """Two folders are cleaned at once, so FileFeed.add() is called from two
     threads. No line may ever be lost or sent twice.

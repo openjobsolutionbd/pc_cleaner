@@ -76,6 +76,81 @@ class TestProtectedRootGuard(unittest.TestCase):
         self.assertFalse(core.is_protected_root("C:\\Users\\Me\\AppData\\Local\\Temp\\.\\cache"))
         self.assertFalse(core.is_protected_root("D:\\Projects\\Documents"))
 
+    def test_a_link_realpath_cannot_see_through_is_still_followed(self):
+        # On some Python/Windows combinations realpath() does not resolve a
+        # junction. The guard must not depend on it: it follows the link itself.
+        tmp = tempfile.mkdtemp()
+        try:
+            docs = os.path.join(tmp, "Users", "Me", "Documents")
+            os.makedirs(docs)
+            link = os.path.join(tmp, "looks_harmless")
+            try:
+                os.symlink(docs, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks not supported on this platform/OS")
+            with unittest.mock.patch.object(core.os.path, "realpath", side_effect=lambda p: p):
+                self.assertTrue(core.is_protected_root(link))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_chain_of_links_and_a_relative_link_are_followed_to_the_end(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            docs = os.path.join(tmp, "Users", "Me", "Documents")
+            os.makedirs(docs)
+            first, second = os.path.join(tmp, "first"), os.path.join(tmp, "second")
+            try:
+                os.symlink(docs, first)
+                os.symlink("first", second)          # relative target
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks not supported on this platform/OS")
+            self.assertEqual([os.path.basename(t) for t in core._followed_link_targets(second)], ["first", "Documents"])
+            with unittest.mock.patch.object(core.os.path, "realpath", side_effect=lambda p: p):
+                self.assertTrue(core.is_protected_root(second))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_link_loop_ends_instead_of_hanging(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            loop = os.path.join(tmp, "loop")
+            try:
+                os.symlink(loop, loop)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks not supported on this platform/OS")
+            self.assertLessEqual(len(core._followed_link_targets(loop)), 8)
+            core.is_protected_root(loop)             # must simply return
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_an_ordinary_folder_has_no_link_targets(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            self.assertEqual(core._followed_link_targets(tmp), [])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_short_8_3_name_is_written_out_before_judging(self):
+        # "PROGRA~1" is Program Files. The Windows lookup is faked here; the
+        # point is that its answer is used when judging the path.
+        tmp = tempfile.mkdtemp()
+        try:
+            short = os.path.join(tmp, "PROGRA~1")
+            os.makedirs(short)
+            long_form = os.path.join(tmp, "Program Files")
+            self.assertFalse(core.is_protected_root(short), "nothing to expand off Windows")
+            with unittest.mock.patch.object(core, "_long_path_name", side_effect=lambda p: long_form if p == short else p):
+                self.assertTrue(core.is_protected_root(short))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_long_path_name_is_harmless_off_windows_and_when_windows_fails(self):
+        with unittest.mock.patch.object(core, "is_windows", return_value=False):
+            self.assertEqual(core._long_path_name("C:\\PROGRA~1"), "C:\\PROGRA~1")
+        with unittest.mock.patch.object(core, "is_windows", return_value=True), \
+             unittest.mock.patch("ctypes.WinDLL", side_effect=OSError("no kernel32"), create=True):
+            self.assertEqual(core._long_path_name("C:\\PROGRA~1"), "C:\\PROGRA~1")
+
     def test_a_symlink_to_a_protected_folder_is_protected(self):
         tmp = tempfile.mkdtemp()
         try:

@@ -144,6 +144,52 @@ def _is_protected_spelling(text: str) -> bool:
     return False
 
 
+def _long_path_name(path: str) -> str:
+    """Windows only: `path` with any 8.3 short names (C:\\PROGRA~1) written
+    out in full (C:\\Program Files). Python's own realpath() only does this
+    in newer versions, so Windows is asked directly. Returns `path`
+    unchanged when not on Windows, when the path doesn't exist, or on any error."""
+    if not is_windows():
+        return path
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = kernel32.GetLongPathNameW(path, buffer, len(buffer))
+        return buffer.value if 0 < length < len(buffer) else path
+    except Exception:
+        return path
+
+
+def _followed_link_targets(path: str, max_hops: int = 8) -> list:
+    """If `path` is a symlink or a Windows junction, the folders reached by
+    following it (and any further links on the way), one entry per hop.
+    Empty for an ordinary folder. os.readlink() is used because
+    realpath() is not guaranteed to see through a junction on every
+    Python/Windows version. A link loop stops after `max_hops`."""
+    targets = []
+    current = path
+    for _ in range(max_hops):
+        try:
+            target = os.readlink(current)
+        except (OSError, ValueError):
+            break   # not a link (or unreadable): nothing more to follow
+        current = os.path.normpath(os.path.join(os.path.dirname(current), target))
+        targets.append(current)
+    return targets
+
+
+def _spellings_to_judge(path: str) -> list:
+    """Every way of writing the folder `path` really is: as given, with
+    short names expanded, with symlinks resolved, and each place a
+    symlink/junction chain leads to."""
+    spellings = [path]
+    if os.path.lexists(path):
+        candidates = [path] + _followed_link_targets(path)
+        for candidate in candidates:
+            spellings += [candidate, _long_path_name(candidate), os.path.realpath(candidate)]
+    return spellings
+
+
 def is_protected_root(path: str) -> bool:
     """True if `path` is a drive root or a well-known critical folder that
     should never be scanned/emptied/deleted as a whole — e.g. the user's
@@ -158,25 +204,19 @@ def is_protected_root(path: str) -> bool:
     The path is judged by what it REALLY is, not how it is spelled:
       * "..", "." and mixed slashes are resolved, trailing dots/spaces
         and the long-path prefix are ignored;
-      * if the path exists, where it truly points is checked too, so a
-        symlink/junction to a protected folder, or a short 8.3 name such
-        as "C:\\PROGRA~1", cannot be used to get past the check.
+      * if the path exists, every place it can lead to is checked too:
+        short 8.3 names such as "C:\\PROGRA~1" are written out in full, and a
+        symlink/junction (or a chain of them) is followed to its target.
+      If any of these is a protected folder, the path is protected, and
+      if it can't be worked out at all, it is refused rather than risked.
     """
     if not path:
         return True  # empty/None path is never safe to act on
 
-    if _is_protected_spelling(_clean_path_text(path)):
-        return True
-
     try:
-        if os.path.lexists(path):
-            real = os.path.realpath(path)
-            if _is_protected_spelling(_clean_path_text(real)):
-                return True
+        return any(_is_protected_spelling(_clean_path_text(s)) for s in _spellings_to_judge(path) if s)
     except (OSError, ValueError):
         return True   # can't tell where it really points: refuse rather than risk it
-
-    return False
 
 
 def get_dir_size(path: str, file_filter=None) -> int:

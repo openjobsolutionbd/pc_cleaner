@@ -333,24 +333,33 @@ class TestIsBrowserRunning(unittest.TestCase):
         run.assert_not_called()
 
 
-def _make_chrome_like_history_db(path):
+# Column layouts of keyword_search_terms in real Chromium History files
+# (Chromium's own schema dumps): older versions keep lower_term + term, newer
+# ones term + normalized_term.
+_SEARCH_TERMS_OLD = "keyword_id INTEGER NOT NULL, url_id INTEGER NOT NULL, lower_term LONGVARCHAR NOT NULL, term LONGVARCHAR NOT NULL"
+_SEARCH_TERMS_NEW = "keyword_id INTEGER NOT NULL, url_id INTEGER NOT NULL, term VARCHAR NOT NULL, normalized_term VARCHAR NOT NULL"
+
+
+def _make_chrome_like_history_db(path, new_style_terms=False):
     """A History file like a real Chromium one: besides urls/visits it has
     tables holding typed search terms, "most visited" data and downloads."""
     conn = sqlite3.connect(path)
-    conn.executescript("""
-        CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT);
-        CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER, visit_time INTEGER);
-        CREATE TABLE visit_source (id INTEGER PRIMARY KEY, source INTEGER);
-        CREATE TABLE keyword_search_terms (keyword_id INTEGER, url_id INTEGER, term TEXT, normalized_term TEXT);
-        CREATE TABLE segments (id INTEGER PRIMARY KEY, name TEXT, url_id INTEGER);
-        CREATE TABLE segment_usage (id INTEGER PRIMARY KEY, segment_id INTEGER, visit_count INTEGER);
-        CREATE TABLE downloads (id INTEGER PRIMARY KEY, target_path TEXT, tab_url TEXT);
+    conn.executescript(f"""
+        CREATE TABLE urls (id INTEGER PRIMARY KEY, url LONGVARCHAR, title LONGVARCHAR);
+        CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER NOT NULL, visit_time INTEGER NOT NULL);
+        CREATE TABLE visit_source (id INTEGER PRIMARY KEY, source INTEGER NOT NULL);
+        CREATE TABLE keyword_search_terms ({_SEARCH_TERMS_NEW if new_style_terms else _SEARCH_TERMS_OLD});
+        CREATE TABLE segments (id INTEGER PRIMARY KEY, name VARCHAR, url_id INTEGER NOT NULL);
+        CREATE TABLE segment_usage (id INTEGER PRIMARY KEY, segment_id INTEGER NOT NULL, time_slot INTEGER NOT NULL, visit_count INTEGER DEFAULT 0 NOT NULL);
+        CREATE TABLE presentation (url_id INTEGER PRIMARY KEY, pres_index INTEGER NOT NULL);
+        CREATE TABLE downloads (id INTEGER PRIMARY KEY, target_path LONGVARCHAR NOT NULL, tab_url VARCHAR NOT NULL);
         INSERT INTO urls VALUES (1, 'https://secret.example/q', 'Secret page');
         INSERT INTO visits VALUES (1, 1, 111);
         INSERT INTO visit_source VALUES (1, 0);
         INSERT INTO keyword_search_terms VALUES (2, 1, 'my embarrassing search', 'my embarrassing search');
         INSERT INTO segments VALUES (1, 'https://secret.example/', 1);
-        INSERT INTO segment_usage VALUES (1, 1, 5);
+        INSERT INTO segment_usage VALUES (1, 1, 99, 5);
+        INSERT INTO presentation VALUES (1, 0);
         INSERT INTO downloads VALUES (1, 'report.pdf', 'https://downloads.example/');
     """)
     conn.commit()
@@ -378,8 +387,18 @@ class TestClearHistoryTouchesAllVisitData(unittest.TestCase):
 
     def test_typed_search_terms_and_most_visited_data_are_cleared_too(self):
         self.assertTrue(bc.clear_browsing_history(self.profile))
-        for table in ("urls", "visits", "visit_source", "keyword_search_terms", "segments", "segment_usage"):
+        for table in ("urls", "visits", "visit_source", "keyword_search_terms", "segments", "segment_usage", "presentation"):
             self.assertEqual(_count(self.history, table), 0, f"{table} must be empty after clearing")
+
+    def test_both_real_column_layouts_of_the_search_terms_table_work(self):
+        for new_style in (False, True):
+            with self.subTest(new_style_terms=new_style):
+                os.remove(self.history)
+                _make_chrome_like_history_db(self.history, new_style_terms=new_style)
+                self.assertTrue(bc.clear_browsing_history(self.profile))
+                self.assertEqual(_count(self.history, "keyword_search_terms"), 0)
+                with open(self.history, "rb") as f:
+                    self.assertNotIn(b"embarrassing", f.read())
 
     def test_the_search_text_is_really_gone_from_the_file_not_just_unlinked(self):
         bc.clear_browsing_history(self.profile)

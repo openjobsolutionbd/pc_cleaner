@@ -145,6 +145,7 @@ def get_history_entry_count(profile_dir: str) -> int:
 # treats it as a separate choice from "browsing history".
 _VISIT_DATA_TABLES = (
     "keyword_search_terms", "visit_source", "segment_usage", "segments",
+    "presentation",   # older versions: "most visited" ordering, keyed by url id
     "content_annotations", "context_annotations", "clusters",
     "cluster_keywords", "clusters_and_visits", "cluster_visit_duplicates",
 )
