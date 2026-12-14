@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 import unittest.mock
 
 import junk_cleaner as core
+import browser_cleaner
 
 
 class TestFormatSize(unittest.TestCase):
@@ -1500,6 +1501,164 @@ class TestJunctionsAreNeverEntered(unittest.TestCase):
     def test_a_junction_directly_in_the_cleaned_folder_is_skipped_by_the_pooled_engine(self):
         with ThreadPoolExecutor(max_workers=2) as pool:
             self._run(pool)
+
+
+class TestBraveVivaldiOperaCaches(unittest.TestCase):
+    """Brave, Vivaldi and Opera are Chromium-based like Chrome. Their cache
+    folders are cleaned exactly like Chrome's - and, above all, the things
+    that sit next to the cache (cookies, history, saved logins, bookmarks)
+    are never touched. Paths come from the browsers' documented locations:
+    Brave  %LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\<profile>
+    Vivaldi %LOCALAPPDATA%\\Vivaldi\\User Data\\<profile>
+    Opera  cache in %LOCALAPPDATA%\\Opera Software\\Opera Stable (profile is in
+           %APPDATA%, which is not listed at all).
+    """
+
+    PRECIOUS = ("Cookies", "History", "Login Data", "Bookmarks", "Preferences", os.path.join("Network", "Cookies"))
+
+    def setUp(self):
+        self.local = tempfile.mkdtemp()
+        self.env = unittest.mock.patch.dict(os.environ, {"LOCALAPPDATA": self.local, "TEMP": os.path.join(self.local, "Temp")})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        shutil.rmtree(self.local, ignore_errors=True)
+
+    def _file(self, *parts, content=b"data"):
+        path = os.path.join(self.local, *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(content)
+        return path
+
+    def _chromium_profile(self, user_data, profile):
+        """A profile folder with cache AND the precious files beside it."""
+        base = [*user_data, profile]
+        self._file(*base, "Preferences", content=b"{}")
+        for sub in core._CHROMIUM_CACHE_SUBFOLDERS:
+            self._file(*base, sub, "entry.bin", content=b"c" * 100)
+        for name in self.PRECIOUS:
+            if name != "Preferences":   # already written above
+                self._file(*base, name, content=b"precious")
+
+    def _category(self, cat_id):
+        return next(c for c in core.build_categories() if c["id"] == cat_id)
+
+    def test_brave_paths_cover_every_real_profile_and_only_cache_folders(self):
+        brave = ("BraveSoftware", "Brave-Browser", "User Data")
+        self._chromium_profile(brave, "Default")
+        self._chromium_profile(brave, "Profile 1")
+        os.makedirs(os.path.join(self.local, *brave, "Crashpad"))        # not a profile: no Preferences file
+        paths = self._category("brave_cache")["paths"]
+        expected = {os.path.join(self.local, *brave, p, sub) for p in ("Default", "Profile 1") for sub in core._CHROMIUM_CACHE_SUBFOLDERS}
+        self.assertEqual(set(paths), expected)
+
+    def test_vivaldi_paths_cover_every_real_profile(self):
+        self._chromium_profile(("Vivaldi", "User Data"), "Default")
+        paths = self._category("vivaldi_cache")["paths"]
+        self.assertEqual(set(paths), {os.path.join(self.local, "Vivaldi", "User Data", "Default", sub) for sub in core._CHROMIUM_CACHE_SUBFOLDERS})
+
+    def test_opera_cache_is_the_local_folder_itself_with_no_profile_level(self):
+        paths = self._category("opera_cache")["paths"]
+        base = os.path.join(self.local, "Opera Software", "Opera Stable")
+        self.assertEqual(set(paths), {os.path.join(base, sub) for sub in core._CHROMIUM_CACHE_SUBFOLDERS})
+
+    def test_cleaning_removes_the_caches_and_never_touches_cookies_history_or_logins(self):
+        brave = ("BraveSoftware", "Brave-Browser", "User Data")
+        self._chromium_profile(brave, "Default")
+        self._chromium_profile(("Vivaldi", "User Data"), "Default")
+        for sub in core._CHROMIUM_CACHE_SUBFOLDERS:
+            self._file("Opera Software", "Opera Stable", sub, "entry.bin", content=b"c" * 100)
+        opera_local_state = self._file("Opera Software", "Opera Stable", "Local State", content=b"keep")
+
+        jobs = [(p, None) for cid in ("brave_cache", "vivaldi_cache", "opera_cache") for p in self._category(cid)["paths"]]
+        summaries = core.delete_many(jobs)
+        self.assertFalse(any(s["refused"] for s in summaries))
+
+        for user_data in (brave, ("Vivaldi", "User Data")):
+            for sub in core._CHROMIUM_CACHE_SUBFOLDERS:
+                self.assertEqual(os.listdir(os.path.join(self.local, *user_data, "Default", sub)), [], f"{user_data} {sub} must be emptied")
+            for name in self.PRECIOUS:
+                self.assertTrue(os.path.exists(os.path.join(self.local, *user_data, "Default", name)), f"{name} must survive")
+        for sub in core._CHROMIUM_CACHE_SUBFOLDERS:
+            self.assertEqual(os.listdir(os.path.join(self.local, "Opera Software", "Opera Stable", sub)), [])
+        self.assertTrue(os.path.exists(opera_local_state))
+
+    def test_the_cache_list_can_never_contain_a_folder_that_holds_user_data(self):
+        # An independent, hard-coded list (not derived from the code under
+        # test): if anyone ever adds one of these to the "cache" folders, which
+        # are emptied for Chrome, Edge, Brave, Vivaldi and Opera alike, this fails.
+        user_data = {
+            "network", "cookies", "history", "login data", "bookmarks", "preferences", "local storage",
+            "indexeddb", "extensions", "sessions", "web data", "favicons", "sync data", "local extension settings",
+            "profile", "secure preferences", "top sites", "shortcuts", "current session", "last session",
+        }
+        for sub in core._CHROMIUM_CACHE_SUBFOLDERS:
+            first_part = sub.replace("\\", "/").split("/")[0].lower()
+            self.assertNotIn(first_part, user_data, f"{sub!r} must not be in the cache list")
+            self.assertTrue("cache" in sub.lower(), f"{sub!r} does not look like a cache folder")
+
+    def test_a_pc_without_these_browsers_just_gets_nothing_to_clean(self):
+        for cat_id in ("brave_cache", "vivaldi_cache", "opera_cache"):
+            cat = self._category(cat_id)
+            if cat_id == "opera_cache":
+                self.assertTrue(all(not os.path.exists(p) for p in cat["paths"]))
+            else:
+                self.assertEqual(cat["paths"], [])
+            summaries = core.delete_many([(p, None) for p in cat["paths"]])
+            self.assertEqual(sum(s["deleted_bytes"] for s in summaries), 0)
+
+    def test_without_localappdata_there_are_no_paths_at_all(self):
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("LOCALAPPDATA", None)
+            for cat_id in ("brave_cache", "vivaldi_cache", "opera_cache"):
+                self.assertEqual(self._category(cat_id)["paths"], [])
+
+    def test_they_are_everyday_safe_categories_so_quick_clean_includes_them(self):
+        for cat_id in ("brave_cache", "vivaldi_cache", "opera_cache"):
+            cat = self._category(cat_id)
+            self.assertEqual((cat["badge"], cat["default_checked"], cat["needs_admin"]), ("safe", True, False))
+
+    def test_no_category_overlaps_another_and_none_is_a_protected_folder(self):
+        # Two categories sharing files would be cleaned twice (or in parallel);
+        # a protected path would be refused. Checked with every browser present.
+        for user_data in (("Google", "Chrome", "User Data"), ("Microsoft", "Edge", "User Data"),
+                          ("BraveSoftware", "Brave-Browser", "User Data"), ("Vivaldi", "User Data")):
+            self._chromium_profile(user_data, "Default")
+        self._file("Opera Software", "Opera Stable", "Cache", "x.bin")
+        everything = [(c["id"], p) for c in core.build_categories() for p in c["paths"]]
+        self.assertGreater(len(everything), 20)
+        for cat_id, path in everything:
+            self.assertFalse(core.is_protected_root(path), f"{cat_id}: {path} is protected")
+        for i, (id_a, path_a) in enumerate(everything):
+            for id_b, path_b in everything[i + 1:]:
+                self.assertFalse(core._paths_overlap(path_a, path_b), f"{id_a} and {id_b} overlap: {path_a} / {path_b}")
+
+    def test_these_browsers_are_not_made_eligible_for_history_clearing(self):
+        # Clearing history needs the browser's process name to check it is
+        # closed; that has not been verified for these, so they stay out.
+        self._chromium_profile(("BraveSoftware", "Brave-Browser", "User Data"), "Default")
+        self._chromium_profile(("Vivaldi", "User Data"), "Default")
+        self.assertEqual({name for name, _ in browser_cleaner.get_browser_profiles().values()}, set())
+
+
+class TestChromiumProfileDirs(unittest.TestCase):
+    def test_lists_only_real_profiles_with_full_paths_in_a_stable_order(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            for name in ("Profile 2", "Default", "Profile 1"):
+                os.makedirs(os.path.join(tmp, name))
+                with open(os.path.join(tmp, name, "Preferences"), "w") as f:
+                    f.write("{}")
+            os.makedirs(os.path.join(tmp, "Crashpad"))
+            self.assertEqual(
+                browser_cleaner.chromium_profile_dirs(tmp),
+                [os.path.join(tmp, n) for n in ("Default", "Profile 1", "Profile 2")],
+            )
+            self.assertEqual(browser_cleaner.chromium_profile_dirs(os.path.join(tmp, "missing")), [])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

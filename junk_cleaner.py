@@ -849,6 +849,26 @@ def _chromium_cache_paths(profiles: dict, browser_name: str) -> list:
     return paths
 
 
+def _user_data_cache_paths(user_data_dir: str) -> list:
+    """Every cache subfolder of every profile of a Chromium-based browser,
+    given its "User Data" folder (Brave, Vivaldi). Nothing but the folders in
+    _CHROMIUM_CACHE_SUBFOLDERS is ever listed - never Cookies, History or
+    Login Data, which sit next to them."""
+    return [
+        os.path.join(profile, sub)
+        for profile in browser_cleaner.chromium_profile_dirs(user_data_dir)
+        for sub in _CHROMIUM_CACHE_SUBFOLDERS
+    ]
+
+
+def _opera_cache_paths(localapp: str) -> list:
+    """Opera keeps its profile in %APPDATA% (Roaming) and ONLY its disposable
+    cache in %LOCALAPPDATA%\\Opera Software\\Opera Stable (per Opera's own
+    forum). There is no "Default" level: that folder is the cache itself."""
+    base = os.path.join(localapp, "Opera Software", "Opera Stable")
+    return [os.path.join(base, sub) for sub in _CHROMIUM_CACHE_SUBFOLDERS]
+
+
 # Firefox keeps its profile in TWO places. The main profile (bookmarks,
 # history, saved logins, cookies, extensions) lives under %APPDATA%
 # (Roaming) and is never touched by this app. Only the *local* profile
@@ -1011,6 +1031,33 @@ def build_categories():
             "name": "Edge Browser Cache",
             "desc": "Microsoft Edge's temporary browsing files, across every profile.",
             "paths": _chromium_cache_paths(browser_profiles, "Edge"),
+            "needs_admin": False,
+            "default_checked": True,
+            "badge": "safe",
+        },
+        {
+            "id": "brave_cache",
+            "name": "Brave Browser Cache",
+            "desc": "Brave's temporary browsing files, across every profile. Bookmarks, passwords and logins are never touched.",
+            "paths": _user_data_cache_paths(os.path.join(localapp, "BraveSoftware", "Brave-Browser", "User Data")) if localapp else [],
+            "needs_admin": False,
+            "default_checked": True,
+            "badge": "safe",
+        },
+        {
+            "id": "vivaldi_cache",
+            "name": "Vivaldi Browser Cache",
+            "desc": "Vivaldi's temporary browsing files, across every profile. Bookmarks, passwords and logins are never touched.",
+            "paths": _user_data_cache_paths(os.path.join(localapp, "Vivaldi", "User Data")) if localapp else [],
+            "needs_admin": False,
+            "default_checked": True,
+            "badge": "safe",
+        },
+        {
+            "id": "opera_cache",
+            "name": "Opera Browser Cache",
+            "desc": "Opera's temporary browsing files. Bookmarks, passwords and logins are never touched.",
+            "paths": _opera_cache_paths(localapp) if localapp else [],
             "needs_admin": False,
             "default_checked": True,
             "badge": "safe",

@@ -37,7 +37,7 @@ import settings
 startup_timing.mark("modules loaded")
 
 
-__version__ = "1.7.6"
+__version__ = "1.7.7"
 
 
 # ----------------------------------------------------------------------

@@ -60,6 +60,14 @@ def _list_profile_dirs(user_data_dir: str) -> list:
     return found
 
 
+def chromium_profile_dirs(user_data_dir: str) -> list:
+    """Full paths of every real profile folder ("Default", "Profile 1", ...)
+    under a Chromium-based browser's "User Data" folder. Empty if the browser
+    isn't installed. Used to find caches only; unlike _browser_profiles() it
+    does NOT make a browser eligible for history clearing."""
+    return [os.path.join(user_data_dir, name) for name in _list_profile_dirs(user_data_dir)]
+
+
 def _browser_profiles():
     """Returns {display_label: (browser_name, profile_dir)} for every
     browser profile found on this machine — including secondary

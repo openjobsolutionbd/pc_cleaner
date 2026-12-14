@@ -319,6 +319,21 @@ STRINGS = {
         "bn": "Firefox-এর ওয়েবসাইটের সাময়িক ফাইল ও দ্রুত-চালুর ক্যাশ (সব প্রোফাইলে)। বুকমার্ক, পাসওয়ার্ড ও লগইন কখনো ছোঁয়া হয় না।",
     },
     "cat.edge_cache.name": {"en": "Edge Browser Cache", "bn": "Edge ব্রাউজার ক্যাশ"},
+    "cat.brave_cache.name": {"en": "Brave Browser Cache", "bn": "Brave ব্রাউজার ক্যাশ"},
+    "cat.brave_cache.desc": {
+        "en": "Brave's temporary browsing files, across every profile. Bookmarks, passwords and logins are never touched.",
+        "bn": "Brave-এর সাময়িক ব্রাউজিং ফাইল (সব প্রোফাইলে)। বুকমার্ক, পাসওয়ার্ড ও লগইন কখনো ছোঁয়া হয় না।",
+    },
+    "cat.vivaldi_cache.name": {"en": "Vivaldi Browser Cache", "bn": "Vivaldi ব্রাউজার ক্যাশ"},
+    "cat.vivaldi_cache.desc": {
+        "en": "Vivaldi's temporary browsing files, across every profile. Bookmarks, passwords and logins are never touched.",
+        "bn": "Vivaldi-র সাময়িক ব্রাউজিং ফাইল (সব প্রোফাইলে)। বুকমার্ক, পাসওয়ার্ড ও লগইন কখনো ছোঁয়া হয় না।",
+    },
+    "cat.opera_cache.name": {"en": "Opera Browser Cache", "bn": "Opera ব্রাউজার ক্যাশ"},
+    "cat.opera_cache.desc": {
+        "en": "Opera's temporary browsing files. Bookmarks, passwords and logins are never touched.",
+        "bn": "Opera-র সাময়িক ব্রাউজিং ফাইল। বুকমার্ক, পাসওয়ার্ড ও লগইন কখনো ছোঁয়া হয় না।",
+    },
     "cat.edge_cache.desc": {
         "en": "Microsoft Edge's temporary browsing files, across every profile.",
         "bn": "Microsoft Edge-এর সাময়িক ব্রাউজিং ফাইল (সব প্রোফাইলে)।",
